@@ -1,6 +1,12 @@
 import type { AuthStatusResponse } from '../../../shared/types';
 import { buildOtpAuthUri } from '../../_lib/crypto';
-import { getAppName, getPreAuthUser, getSessionUser, jsonResponse } from '../../_lib/http';
+import {
+  getAppName,
+  getOtpGmailTarget,
+  getPreAuthUser,
+  getSessionUser,
+  jsonResponse,
+} from '../../_lib/http';
 import type { Env } from '../../_lib/types';
 
 export const onRequestGet: PagesFunction<Env> = async ({ request, env }) => {
@@ -18,6 +24,7 @@ export const onRequestGet: PagesFunction<Env> = async ({ request, env }) => {
     const issuer = getAppName(env);
     const payload: AuthStatusResponse = {
       stage: 'totp_pending',
+      gmailOtpTarget: getOtpGmailTarget(env),
       user: {
         id: preAuthUser.id,
         username: preAuthUser.username,

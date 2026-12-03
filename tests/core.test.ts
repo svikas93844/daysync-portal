@@ -6,12 +6,15 @@ import {
   mapDriveApiFile,
 } from '../functions/_lib/google-drive';
 import { filterAndSortPresentations } from '../functions/_lib/drive-calendar-store';
+import { encodeRfc2822Base64Url } from '../functions/_lib/gmail';
 import {
   buildOtpAuthUri,
   decodeBase32,
   generateBase32Secret,
+  generateNumericOtp6,
   generateTotpCode,
   hashPassword,
+  sha256Hex,
   signToken,
   verifyPassword,
   verifyToken,
@@ -189,6 +192,20 @@ describe('Google Drive API mapping helpers', () => {
     expect(filterAndSortPresentations(items, { date: '2026-12-03' })[0].title).toBe(
       'Cloudflare Architecture'
     );
+  });
+
+  it('generates 6-digit Gmail OTPs, hashes them, and base64url-encodes RFC 2822 emails', async () => {
+    const otp = generateNumericOtp6();
+    expect(otp).toMatch(/^\d{6}$/);
+    const h1 = await sha256Hex(`1:${otp}:secret`);
+    const h2 = await sha256Hex(`1:${otp}:secret`);
+    expect(h1).toBe(h2);
+    expect(h1.length).toBe(64);
+
+    const encoded = encodeRfc2822Base64Url('Subject: Test\r\n\r\nCode: 123456');
+    expect(encoded).not.toContain('+');
+    expect(encoded).not.toContain('/');
+    expect(encoded).not.toContain('=');
   });
 });
 

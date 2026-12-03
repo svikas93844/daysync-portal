@@ -12,6 +12,10 @@ export function getAppName(env: Env): string {
   return env.APP_NAME || 'DaySync';
 }
 
+export function getOtpGmailTarget(env: Env): string {
+  return (env.OTP_GMAIL_TO || 'svikas93844@gmail.com').trim();
+}
+
 export function jsonResponse(
   data: unknown,
   status = 200,

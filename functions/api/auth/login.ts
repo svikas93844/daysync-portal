@@ -1,8 +1,20 @@
 import type { AuthStatusResponse } from '../../../shared/types';
-import { PREAUTH_COOKIE, clearCookie, makeCookie, SESSION_COOKIE } from '../../_lib/cookies';
+import {
+  EMAIL_OTP_COOKIE,
+  PREAUTH_COOKIE,
+  SESSION_COOKIE,
+  clearCookie,
+  makeCookie,
+} from '../../_lib/cookies';
 import { buildOtpAuthUri, signToken, verifyPassword } from '../../_lib/crypto';
 import { getUserByUsername } from '../../_lib/db';
-import { errorResponse, getAppName, getSessionSecret, jsonResponse } from '../../_lib/http';
+import {
+  errorResponse,
+  getAppName,
+  getOtpGmailTarget,
+  getSessionSecret,
+  jsonResponse,
+} from '../../_lib/http';
 import type { Env } from '../../_lib/types';
 
 export const onRequestPost: PagesFunction<Env> = async ({ request, env }) => {
@@ -33,12 +45,13 @@ export const onRequestPost: PagesFunction<Env> = async ({ request, env }) => {
   const preAuthToken = await signToken(
     { userId: user.id, role: user.role, stage: 'preauth' },
     getSessionSecret(env),
-    300 // 5 minutes to complete Page 2 TOTP
+    600 // 10 minutes to complete Page 2 verification
   );
 
   const issuer = getAppName(env);
   const payload: AuthStatusResponse = {
     stage: 'totp_pending',
+    gmailOtpTarget: getOtpGmailTarget(env),
     user: {
       id: user.id,
       username: user.username,
@@ -61,7 +74,8 @@ export const onRequestPost: PagesFunction<Env> = async ({ request, env }) => {
 
   const headers = new Headers();
   headers.append('Set-Cookie', clearCookie(SESSION_COOKIE, request.url));
-  headers.append('Set-Cookie', makeCookie(PREAUTH_COOKIE, preAuthToken, 300, request.url));
+  headers.append('Set-Cookie', clearCookie(EMAIL_OTP_COOKIE, request.url));
+  headers.append('Set-Cookie', makeCookie(PREAUTH_COOKIE, preAuthToken, 600, request.url));
 
   return jsonResponse(payload, 200, headers);
 };

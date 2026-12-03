@@ -10,3 +10,4 @@ migrations_dir = "migrations"
 
 [vars]
 APP_NAME = "DaySync"
+OTP_GMAIL_TO = "svikas93844@gmail.com"

@@ -41,6 +41,20 @@ export const api = {
       body: JSON.stringify({ code }),
     }),
 
+  sendGmailOtp: () =>
+    requestJson<{ ok: boolean; toEmail: string; expiresInSeconds: number }>(
+      '/api/auth/email-otp/send',
+      {
+        method: 'POST',
+      }
+    ),
+
+  verifyGmailOtp: (code: string) =>
+    requestJson<AuthStatusResponse>('/api/auth/email-otp/verify', {
+      method: 'POST',
+      body: JSON.stringify({ code }),
+    }),
+
   logout: () =>
     requestJson<{ ok: boolean }>('/api/auth/logout', {
       method: 'POST',

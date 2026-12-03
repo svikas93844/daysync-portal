@@ -420,7 +420,15 @@ export function DriveManagerModal({
                     </div>
                   </div>
                 </div>
-                <div className="flex items-center gap-2">
+                <div className="flex flex-wrap items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={() => void handleConnect()}
+                    className="inline-flex items-center gap-1 rounded-lg border border-blue-200 bg-white px-2.5 py-1.5 text-xs font-bold text-blue-700 hover:bg-blue-50"
+                  >
+                    <RefreshCw className="h-3.5 w-3.5" />
+                    Re-link (Drive + Gmail OTP)
+                  </button>
                   <button
                     type="button"
                     onClick={() => setShowConfigForm(true)}

@@ -15,6 +15,7 @@ export interface AuthUser {
 export interface AuthStatusResponse {
   stage: 'unauthenticated' | 'totp_pending' | 'authenticated';
   user?: AuthUser;
+  gmailOtpTarget?: string;
   enrollment?: {
     required: boolean;
     otpauthUri: string;

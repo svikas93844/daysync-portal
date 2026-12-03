@@ -4,6 +4,8 @@ import {
   ArrowLeft,
   Check,
   Copy,
+  Mail,
+  Send,
   ShieldCheck,
   Smartphone,
 } from 'lucide-react';
@@ -11,18 +13,26 @@ import { useAuth } from '../context/AuthContext';
 import { api } from '../lib/api';
 
 export function TotpVerifyPage() {
-  const { user, enrollment, applyAuthResponse, logout } = useAuth();
+  const { user, gmailOtpTarget, enrollment, applyAuthResponse, logout } = useAuth();
+  const [method, setMethod] = useState<'totp' | 'gmail'>('totp');
   const [digits, setDigits] = useState<string[]>(['', '', '', '', '', '']);
   const [qrDataUrl, setQrDataUrl] = useState<string>('');
   const [copied, setCopied] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState('');
   const [secondsLeft, setSecondsLeft] = useState(() => 30 - (Math.floor(Date.now() / 1000) % 30));
+
+  // Gmail OTP state
+  const [sendingEmail, setSendingEmail] = useState(false);
+  const [emailSentNotice, setEmailSentNotice] = useState('');
+  const [resendCooldown, setResendCooldown] = useState(0);
+
   const inputRefs = useRef<Array<HTMLInputElement | null>>([]);
 
   useEffect(() => {
     const timer = window.setInterval(() => {
       setSecondsLeft(30 - (Math.floor(Date.now() / 1000) % 30));
+      setResendCooldown((prev) => (prev > 0 ? prev - 1 : 0));
     }, 1000);
     return () => window.clearInterval(timer);
   }, []);
@@ -43,14 +53,39 @@ export function TotpVerifyPage() {
 
   useEffect(() => {
     inputRefs.current[0]?.focus();
-  }, []);
+  }, [method]);
+
+  const switchMethod = (next: 'totp' | 'gmail') => {
+    setMethod(next);
+    setDigits(['', '', '', '', '', '']);
+    setError('');
+  };
+
+  const handleSendGmailOtp = async () => {
+    if (sendingEmail || resendCooldown > 0) return;
+    setError('');
+    setEmailSentNotice('');
+    setSendingEmail(true);
+    try {
+      const res = await api.sendGmailOtp();
+      setEmailSentNotice(`6-digit OTP sent to ${res.toEmail}. Check your Gmail inbox (expires in 10m).`);
+      setResendCooldown(30);
+      setDigits(['', '', '', '', '', '']);
+      inputRefs.current[0]?.focus();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Failed to send Gmail OTP.');
+    } finally {
+      setSendingEmail(false);
+    }
+  };
 
   const submitCode = async (code: string) => {
     if (!/^\d{6}$/.test(code) || submitting) return;
     setError('');
     setSubmitting(true);
     try {
-      const res = await api.verifyTotp(code);
+      const res =
+        method === 'gmail' ? await api.verifyGmailOtp(code) : await api.verifyTotp(code);
       applyAuthResponse(res);
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Verification failed.');
@@ -71,7 +106,6 @@ export function TotpVerifyPage() {
     }
 
     if (cleaned.length > 1) {
-      // Pasted or fast-filled multiple digits
       const next = [...digits];
       for (let i = 0; i < 6; i++) {
         next[i] = cleaned[i] ?? '';
@@ -165,7 +199,7 @@ export function TotpVerifyPage() {
           </div>
 
           <div className="p-6 sm:p-8">
-            {/* Orbiting Google Authenticator Emblem */}
+            {/* Orbiting Google Verification Emblem */}
             <div className="mx-auto mb-5 flex flex-col items-center">
               <div className="relative flex h-20 w-20 items-center justify-center">
                 <div className="animate-g-orbit absolute inset-0 rounded-full border-2 border-dashed border-[#dadce0]">
@@ -175,7 +209,11 @@ export function TotpVerifyPage() {
                   <span className="absolute -right-1.5 top-1/2 h-3 w-3 -translate-y-1/2 rounded-full bg-[#EA4335]" />
                 </div>
                 <div className="animate-g-shield flex h-14 w-14 items-center justify-center rounded-2xl bg-[#e8f0fe] text-[#1a73e8]">
-                  <ShieldCheck className="h-8 w-8" />
+                  {method === 'gmail' ? (
+                    <Mail className="h-8 w-8 text-[#EA4335]" />
+                  ) : (
+                    <ShieldCheck className="h-8 w-8" />
+                  )}
                 </div>
               </div>
 
@@ -183,7 +221,8 @@ export function TotpVerifyPage() {
                 2-Step Verification
               </h1>
               <p className="mt-1 text-center text-sm text-[#5f6368]">
-                Offline verification via <span className="font-semibold text-[#202124]">Google Authenticator</span>
+                Verify with <span className="font-semibold text-[#202124]">Google Authenticator</span> or{' '}
+                <span className="font-semibold text-[#202124]">Gmail OTP</span>
               </p>
 
               {/* Signed-in user pill */}
@@ -195,69 +234,136 @@ export function TotpVerifyPage() {
                     }`}
                   />
                   <span>{user.displayName}</span>
-                  <span className="rounded bg-white px-1.5 py-0.5 text-[10px] font-bold uppercase tracking-wide text-[#5f6368] border border-[#dadce0]">
+                  <span className="rounded border border-[#dadce0] bg-white px-1.5 py-0.5 text-[10px] font-bold uppercase tracking-wide text-[#5f6368]">
                     {user.role}
                   </span>
                 </div>
               )}
             </div>
 
-            {/* First-time QR enrollment section */}
-            {enrollment?.required && (
-              <div className="mb-6 rounded-2xl border border-[#d2e3fc] bg-[#f4f8ff] p-4">
+            {/* Method Toggle: Google Authenticator OR Gmail OTP */}
+            <div className="mb-5 grid grid-cols-2 rounded-xl border border-[#dadce0] bg-[#f1f3f4] p-1 text-xs font-semibold">
+              <button
+                type="button"
+                onClick={() => switchMethod('totp')}
+                className={`flex items-center justify-center gap-1.5 rounded-lg py-2 transition ${
+                  method === 'totp'
+                    ? 'bg-white text-[#1a73e8] shadow-sm'
+                    : 'text-[#5f6368] hover:text-[#202124]'
+                }`}
+              >
+                <Smartphone className="h-3.5 w-3.5" />
+                Authenticator App
+              </button>
+              <button
+                type="button"
+                onClick={() => switchMethod('gmail')}
+                className={`flex items-center justify-center gap-1.5 rounded-lg py-2 transition ${
+                  method === 'gmail'
+                    ? 'bg-white text-[#c5221f] shadow-sm'
+                    : 'text-[#5f6368] hover:text-[#202124]'
+                }`}
+              >
+                <Mail className="h-3.5 w-3.5" />
+                Gmail OTP
+              </button>
+            </div>
+
+            {method === 'totp' ? (
+              /* First-time QR enrollment section (only when TOTP not yet enrolled) */
+              enrollment?.required && (
+                <div className="mb-6 rounded-2xl border border-[#d2e3fc] bg-[#f4f8ff] p-4">
+                  <div className="flex items-start gap-2.5">
+                    <Smartphone className="mt-0.5 h-4 w-4 shrink-0 text-[#1a73e8]" />
+                    <div className="text-xs text-[#3c4043]">
+                      <p className="font-semibold text-[#1967d2]">
+                        First-Time Google Authenticator Setup
+                      </p>
+                      <p className="mt-0.5 text-[#5f6368]">
+                        Scan this QR code in Google Authenticator (works offline with no SMS needed), then enter the 6-digit code below.
+                      </p>
+                    </div>
+                  </div>
+
+                  <div className="mt-3 flex flex-col items-center gap-3 sm:flex-row">
+                    {qrDataUrl ? (
+                      <img
+                        src={qrDataUrl}
+                        alt="Google Authenticator QR Code"
+                        className="h-36 w-36 rounded-xl border border-[#dadce0] bg-white p-1.5 shadow-sm"
+                      />
+                    ) : (
+                      <div className="flex h-36 w-36 items-center justify-center rounded-xl border border-[#dadce0] bg-white text-xs text-[#5f6368]">
+                        Generating QR...
+                      </div>
+                    )}
+
+                    <div className="flex-1 text-xs">
+                      <div className="font-medium text-[#5f6368]">Manual setup key:</div>
+                      <div className="mt-1 break-all rounded-lg border border-[#dadce0] bg-white px-2.5 py-2 font-mono text-[11px] font-semibold text-[#202124]">
+                        {enrollment.secret}
+                      </div>
+                      <button
+                        type="button"
+                        onClick={copySecret}
+                        className="mt-2 inline-flex items-center gap-1.5 rounded-lg border border-[#dadce0] bg-white px-2.5 py-1.5 text-xs font-medium text-[#1a73e8] transition hover:bg-[#e8f0fe]"
+                      >
+                        {copied ? (
+                          <>
+                            <Check className="h-3.5 w-3.5 text-[#34A853]" />
+                            Copied Key
+                          </>
+                        ) : (
+                          <>
+                            <Copy className="h-3.5 w-3.5" />
+                            Copy Setup Key
+                          </>
+                        )}
+                      </button>
+                    </div>
+                  </div>
+                </div>
+              )
+            ) : (
+              /* Gmail OTP Card */
+              <div className="mb-5 rounded-2xl border border-[#fad2cf] bg-[#fef7f6] p-4">
                 <div className="flex items-start gap-2.5">
-                  <Smartphone className="mt-0.5 h-4 w-4 shrink-0 text-[#1a73e8]" />
-                  <div className="text-xs text-[#3c4043]">
-                    <p className="font-semibold text-[#1967d2]">
-                      First-Time Google Authenticator Setup
-                    </p>
-                    <p className="mt-0.5 text-[#5f6368]">
-                      Scan this QR code in Google Authenticator (works offline with no SMS needed), then enter the 6-digit code below.
-                    </p>
+                  <Mail className="mt-0.5 h-4 w-4 shrink-0 text-[#c5221f]" />
+                  <div className="min-w-0 flex-1 text-xs">
+                    <div className="font-semibold text-[#202124]">
+                      Send 6-Digit OTP to Gmail
+                    </div>
+                    <div className="mt-0.5 truncate font-mono text-[11px] font-semibold text-[#c5221f]">
+                      {gmailOtpTarget}
+                    </div>
                   </div>
                 </div>
 
-                <div className="mt-3 flex flex-col items-center gap-3 sm:flex-row">
-                  {qrDataUrl ? (
-                    <img
-                      src={qrDataUrl}
-                      alt="Google Authenticator QR Code"
-                      className="h-36 w-36 rounded-xl border border-[#dadce0] bg-white p-1.5 shadow-sm"
-                    />
-                  ) : (
-                    <div className="flex h-36 w-36 items-center justify-center rounded-xl border border-[#dadce0] bg-white text-xs text-[#5f6368]">
-                      Generating QR...
-                    </div>
-                  )}
+                <button
+                  type="button"
+                  disabled={sendingEmail || resendCooldown > 0}
+                  onClick={() => void handleSendGmailOtp()}
+                  className="mt-3 flex w-full items-center justify-center gap-2 rounded-xl border border-[#dadce0] bg-white px-3.5 py-2.5 text-xs font-semibold text-[#202124] shadow-xs transition hover:bg-[#f8f9fa] disabled:cursor-not-allowed disabled:opacity-60"
+                >
+                  <Send className="h-3.5 w-3.5 text-[#EA4335]" />
+                  {sendingEmail
+                    ? 'Sending OTP to Gmail...'
+                    : resendCooldown > 0
+                      ? `Resend OTP in ${resendCooldown}s`
+                      : emailSentNotice
+                        ? 'Resend 6-Digit OTP to Gmail'
+                        : 'Send 6-Digit OTP to Gmail'}
+                </button>
 
-                  <div className="flex-1 text-xs">
-                    <div className="font-medium text-[#5f6368]">Manual setup key:</div>
-                    <div className="mt-1 break-all rounded-lg border border-[#dadce0] bg-white px-2.5 py-2 font-mono text-[11px] font-semibold text-[#202124]">
-                      {enrollment.secret}
-                    </div>
-                    <button
-                      type="button"
-                      onClick={copySecret}
-                      className="mt-2 inline-flex items-center gap-1.5 rounded-lg border border-[#dadce0] bg-white px-2.5 py-1.5 text-xs font-medium text-[#1a73e8] transition hover:bg-[#e8f0fe]"
-                    >
-                      {copied ? (
-                        <>
-                          <Check className="h-3.5 w-3.5 text-[#34A853]" />
-                          Copied Key
-                        </>
-                      ) : (
-                        <>
-                          <Copy className="h-3.5 w-3.5" />
-                          Copy Setup Key
-                        </>
-                      )}
-                    </button>
+                {emailSentNotice && (
+                  <div className="mt-2.5 rounded-lg border border-[#ceead6] bg-[#e6f4ea] px-3 py-2 text-[11px] font-medium text-[#137333]">
+                    {emailSentNotice}
                   </div>
-                </div>
+                )}
               </div>
             )}
 
-            {/* 6-digit TOTP Input */}
+            {/* 6-digit OTP Input */}
             <form
               onSubmit={(e) => {
                 e.preventDefault();
@@ -267,10 +373,16 @@ export function TotpVerifyPage() {
             >
               <div>
                 <div className="mb-2 flex items-center justify-between text-xs">
-                  <span className="font-medium text-[#3c4043]">Enter 6-digit code</span>
-                  <span className="font-mono text-[11px] text-[#5f6368]">
-                    Refreshes in {secondsLeft}s
+                  <span className="font-medium text-[#3c4043]">
+                    {method === 'gmail' ? 'Enter 6-digit Gmail OTP' : 'Enter 6-digit code'}
                   </span>
+                  {method === 'totp' ? (
+                    <span className="font-mono text-[11px] text-[#5f6368]">
+                      Refreshes in {secondsLeft}s
+                    </span>
+                  ) : (
+                    <span className="font-mono text-[11px] text-[#5f6368]">Valid for 10m</span>
+                  )}
                 </div>
 
                 <div className="grid grid-cols-6 gap-2 sm:gap-2.5">
@@ -309,10 +421,12 @@ export function TotpVerifyPage() {
                 className="flex w-full items-center justify-center gap-2 rounded-xl bg-[#1a73e8] px-4 py-3 text-sm font-semibold text-white shadow-sm transition hover:bg-[#1557b0] disabled:cursor-not-allowed disabled:opacity-50"
               >
                 {submitting
-                  ? 'Verifying TOTP...'
-                  : enrollment?.required
-                    ? 'Verify & Activate Authenticator'
-                    : 'Verify & Enter Workspace'}
+                  ? 'Verifying...'
+                  : method === 'gmail'
+                    ? 'Verify Gmail OTP & Enter Workspace'
+                    : enrollment?.required
+                      ? 'Verify & Activate Authenticator'
+                      : 'Verify & Enter Workspace'}
               </button>
             </form>
 
@@ -325,7 +439,9 @@ export function TotpVerifyPage() {
                 <ArrowLeft className="h-3.5 w-3.5" />
                 Back to Credential Login
               </button>
-              <span className="text-[#80868b]">RFC 6238 · 30s TOTP</span>
+              <span className="text-[#80868b]">
+                {method === 'gmail' ? 'Gmail 2FA' : 'RFC 6238 · 30s TOTP'}
+              </span>
             </div>
           </div>
         </div>

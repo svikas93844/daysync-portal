@@ -6,6 +6,7 @@ interface AuthContextValue {
   loading: boolean;
   stage: AuthStatusResponse['stage'];
   user: AuthUser | null;
+  gmailOtpTarget: string;
   enrollment: AuthStatusResponse['enrollment'] | null;
   refreshAuth: () => Promise<AuthStatusResponse>;
   applyAuthResponse: (res: AuthStatusResponse) => void;
@@ -18,11 +19,15 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   const [loading, setLoading] = useState(true);
   const [stage, setStage] = useState<AuthStatusResponse['stage']>('unauthenticated');
   const [user, setUser] = useState<AuthUser | null>(null);
+  const [gmailOtpTarget, setGmailOtpTarget] = useState('svikas93844@gmail.com');
   const [enrollment, setEnrollment] = useState<AuthStatusResponse['enrollment'] | null>(null);
 
   const applyAuthResponse = useCallback((res: AuthStatusResponse) => {
     setStage(res.stage);
     setUser(res.user ?? null);
+    if (res.gmailOtpTarget) {
+      setGmailOtpTarget(res.gmailOtpTarget);
+    }
     setEnrollment(res.enrollment ?? null);
   }, []);
 
@@ -55,6 +60,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         loading,
         stage,
         user,
+        gmailOtpTarget,
         enrollment,
         refreshAuth,
         applyAuthResponse,
