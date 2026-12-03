@@ -23,7 +23,7 @@ export async function sendGmailOtpEmail(params: {
     ``,
     `    ${params.otp}`,
     ``,
-    `This code expires in 10 minutes. If you did not attempt to sign in, ignore this email and change your DaySync password.`,
+    `This code expires in 2 minutes. If you did not attempt to sign in, ignore this email and change your DaySync password.`,
   ].join('\r\n');
 
   const rawMessage = [

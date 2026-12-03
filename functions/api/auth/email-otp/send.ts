@@ -82,11 +82,11 @@ export const onRequestPost: PagesFunction<Env> = async ({ request, env }) => {
       issuedAt,
     },
     secret,
-    600 // 10 minutes
+    120 // 2 minutes
   );
 
   const headers = new Headers();
-  headers.append('Set-Cookie', makeCookie(EMAIL_OTP_COOKIE, otpToken, 600, request.url));
+  headers.append('Set-Cookie', makeCookie(EMAIL_OTP_COOKIE, otpToken, 120, request.url));
 
-  return jsonResponse({ ok: true, toEmail, expiresInSeconds: 600 }, 200, headers);
+  return jsonResponse({ ok: true, toEmail, expiresInSeconds: 120 }, 200, headers);
 };

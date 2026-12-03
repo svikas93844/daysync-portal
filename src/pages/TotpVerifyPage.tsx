@@ -26,6 +26,7 @@ export function TotpVerifyPage() {
   const [sendingEmail, setSendingEmail] = useState(false);
   const [emailSentNotice, setEmailSentNotice] = useState('');
   const [resendCooldown, setResendCooldown] = useState(0);
+  const [emailExpiresIn, setEmailExpiresIn] = useState(0);
 
   const inputRefs = useRef<Array<HTMLInputElement | null>>([]);
 
@@ -33,6 +34,7 @@ export function TotpVerifyPage() {
     const timer = window.setInterval(() => {
       setSecondsLeft(30 - (Math.floor(Date.now() / 1000) % 30));
       setResendCooldown((prev) => (prev > 0 ? prev - 1 : 0));
+      setEmailExpiresIn((prev) => (prev > 0 ? prev - 1 : 0));
     }, 1000);
     return () => window.clearInterval(timer);
   }, []);
@@ -68,8 +70,9 @@ export function TotpVerifyPage() {
     setSendingEmail(true);
     try {
       const res = await api.sendGmailOtp();
-      setEmailSentNotice(`6-digit OTP sent to ${res.toEmail}. Check your Gmail inbox (expires in 10m).`);
+      setEmailSentNotice(`6-digit OTP sent to ${res.toEmail}. Check your Gmail inbox (expires in 2m).`);
       setResendCooldown(30);
+      setEmailExpiresIn(res.expiresInSeconds || 120);
       setDigits(['', '', '', '', '', '']);
       inputRefs.current[0]?.focus();
     } catch (err) {
@@ -381,7 +384,15 @@ export function TotpVerifyPage() {
                       Refreshes in {secondsLeft}s
                     </span>
                   ) : (
-                    <span className="font-mono text-[11px] text-[#5f6368]">Valid for 10m</span>
+                    <span className="font-mono text-[11px] text-[#5f6368]">
+                      {emailExpiresIn > 0
+                        ? `Expires in ${Math.floor(emailExpiresIn / 60)}:${String(
+                            emailExpiresIn % 60
+                          ).padStart(2, '0')}`
+                        : emailSentNotice
+                          ? 'OTP expired — resend'
+                          : 'Valid for 2m'}
+                    </span>
                   )}
                 </div>
 
