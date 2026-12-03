@@ -1,0 +1,285 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>DaySync Sample Slide Viewer</title>
+    <style>
+      * { box-sizing: border-box; margin: 0; padding: 0; }
+      body {
+        font-family: Inter, system-ui, -apple-system, sans-serif;
+        background: #0f172a;
+        color: #f8fafc;
+        height: 100vh;
+        display: flex;
+        flex-direction: column;
+        overflow: hidden;
+      }
+      .stage {
+        flex: 1;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        padding: 28px;
+        background: radial-gradient(circle at top right, #1e293b 0%, #0f172a 65%);
+      }
+      .slide {
+        width: 100%;
+        max-width: 860px;
+        aspect-ratio: 16 / 9;
+        background: #ffffff;
+        color: #0f172a;
+        border-radius: 16px;
+        padding: 40px 48px;
+        box-shadow: 0 25px 50px -12px rgba(0, 0, 0, 0.55);
+        display: flex;
+        flex-direction: column;
+        justify-content: space-between;
+        position: relative;
+        overflow: hidden;
+      }
+      .slide::before {
+        content: "";
+        position: absolute;
+        top: 0; left: 0; right: 0;
+        height: 6px;
+        background: linear-gradient(90deg, #2563eb, #0ea5e9, #10b981);
+      }
+      .badge {
+        display: inline-flex;
+        align-items: center;
+        gap: 6px;
+        font-size: 12px;
+        font-weight: 700;
+        letter-spacing: 0.06em;
+        text-transform: uppercase;
+        color: #2563eb;
+        background: #eff6ff;
+        padding: 6px 12px;
+        border-radius: 999px;
+        width: fit-content;
+      }
+      h1 {
+        font-size: clamp(22px, 3vw, 34px);
+        line-height: 1.2;
+        font-weight: 800;
+        color: #0f172a;
+        margin-top: 14px;
+      }
+      ul {
+        margin-top: 18px;
+        padding-left: 22px;
+        display: grid;
+        gap: 10px;
+      }
+      li {
+        font-size: clamp(14px, 1.6vw, 18px);
+        line-height: 1.45;
+        color: #334155;
+      }
+      .footer {
+        display: flex;
+        justify-content: space-between;
+        align-items: center;
+        border-top: 1px solid #e2e8f0;
+        padding-top: 14px;
+        font-size: 13px;
+        color: #64748b;
+      }
+      .controls {
+        height: 52px;
+        background: #020617;
+        border-top: 1px solid #1e293b;
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        padding: 0 20px;
+        font-size: 13px;
+      }
+      .btn-group { display: flex; align-items: center; gap: 10px; }
+      button {
+        background: #1e293b;
+        color: #f8fafc;
+        border: 1px solid #334155;
+        padding: 6px 14px;
+        border-radius: 8px;
+        font-weight: 600;
+        cursor: pointer;
+      }
+      button:hover:not(:disabled) { background: #2563eb; border-color: #2563eb; }
+      button:disabled { opacity: 0.4; cursor: not-allowed; }
+      .hint { color: #94a3b8; font-size: 12px; }
+    </style>
+  </head>
+  <body>
+    <div class="stage">
+      <div class="slide">
+        <div>
+          <div class="badge" id="deck-tag">Sample Presentation</div>
+          <h1 id="slide-title">Loading Slide...</h1>
+          <ul id="slide-points"></ul>
+        </div>
+        <div class="footer">
+          <span id="deck-sub">DaySync Conference Preview</span>
+          <span id="slide-num">Slide 1 / 3</span>
+        </div>
+      </div>
+    </div>
+    <div class="controls">
+      <div class="btn-group">
+        <button id="prev-btn" type="button">← Prev</button>
+        <button id="next-btn" type="button">Next →</button>
+      </div>
+      <div class="hint">Built-in sample preview · Paste any Google Drive / Slides link in Editor mode to embed live</div>
+    </div>
+    <script>
+      const DECKS = {
+        'edge-architecture': {
+          tag: 'Architecture · Cloudflare Edge',
+          slides: [
+            {
+              title: 'Zero-Cost Edge Architecture: Cloudflare Pages + D1',
+              points: [
+                'Global static React UI delivered at edge POPs with zero bandwidth fees.',
+                'Cloudflare Pages Functions handle TOTP verification, PBKDF2 auth, and REST APIs.',
+                'Cloudflare D1 SQLite stores dates, speaker notes, tags, and reference links.'
+              ]
+            },
+            {
+              title: 'Why Google Drive + D1 Together?',
+              points: [
+                'Large PPTX, PDF, and Docs binaries stay in Google Drive — zero DB bloat.',
+                'Shareable Drive URLs dynamically convert into /preview embed URLs.',
+                'Conference room PCs never need personal Google logins or USB drives.'
+              ]
+            },
+            {
+              title: 'Security on Shared Office Terminals',
+              points: [
+                'Step 1: Credential entry establishes a short-lived 5-minute pre-auth cookie.',
+                'Step 2: Offline Google Authenticator 6-digit TOTP unlocks the session.',
+                'Viewer account enforces read-only delivery during live presentations.'
+              ]
+            }
+          ]
+        },
+        'drive-pipeline': {
+          tag: 'Storage · Google Drive Integration',
+          slides: [
+            {
+              title: 'Google Drive Embed Pipeline & Link Normalization',
+              points: [
+                'Accepts drive.google.com/file/d/<ID>/view, ?id=<ID>, Slides, Docs, and Sheets URLs.',
+                'Extracts file ID cleanly on both client preview and serverless backend.',
+                'Transforms share URLs into /preview iframe sources with 1-click fullscreen.'
+              ]
+            },
+            {
+              title: 'Supported Formats',
+              points: [
+                'Google Slides & PPTX decks with interactive slide navigation.',
+                'PDF whitepapers and architecture diagrams rendered natively in-browser.',
+                'Direct fallback link to open source document in a new tab.'
+              ]
+            }
+          ]
+        },
+        'react-patterns': {
+          tag: 'Frontend · React 19 Patterns',
+          slides: [
+            {
+              title: 'React 19 Concurrent Rendering & Calendar UX',
+              points: [
+                'Month-scoped queries keep calendar state lightweight and instant.',
+                'Floating hover tooltips inspect populated dates without layout shift.',
+                'Today is highlighted and pre-selected for 1-click meeting room start.'
+              ]
+            },
+            {
+              title: 'Projector-Optimized Typography',
+              points: [
+                'High-contrast light surfaces ensure readability under bright conference lighting.',
+                'Adjustable speaker-note font sizing for podium or laptop viewing.'
+              ]
+            }
+          ]
+        },
+        'totp-security': {
+          tag: 'Security · RFC 6238 TOTP',
+          slides: [
+            {
+              title: 'Offline TOTP & Dual-Role Access Control',
+              points: [
+                'HMAC-SHA1 6-digit tokens computed purely with Web Crypto API.',
+                'Works in zero-reception conference rooms without SMS gateways.',
+                'Post-login Settings allow instant Google Authenticator QR re-enrollment.'
+              ]
+            },
+            {
+              title: 'Editor vs Viewer Isolation',
+              points: [
+                'Editor role creates, edits, and deletes dated entries from personal devices.',
+                'Viewer role receives 403 Forbidden on any mutation endpoint.'
+              ]
+            }
+          ]
+        },
+        'projector-ux': {
+          tag: 'UX · Conference Ergonomics',
+          slides: [
+            {
+              title: 'Web Vitals & Conference Projector Ergonomics',
+              points: [
+                'Distinct visual contrast across login, verification, and workspace stages.',
+                'Full-width 16:9 embedded slide canvas with projector fullscreen mode.',
+                'Cross-date related topic links allow instant jumping across study sessions.'
+              ]
+            }
+          ]
+        },
+        'cicd-pipeline': {
+          tag: 'DevOps · Git CI/CD',
+          slides: [
+            {
+              title: 'Automated Git CI/CD Deployment Pipeline',
+              points: [
+                'Push to main triggers Cloudflare Pages build + Functions bundle.',
+                'Wrangler D1 migrations apply schema changes cleanly.',
+                'Zero-cost hosting tier supports daily office study reviews effortlessly.'
+              ]
+            }
+          ]
+        }
+      };
+
+      const params = new URLSearchParams(window.location.search);
+      const key = params.get('deck') || 'edge-architecture';
+      const deck = DECKS[key] || DECKS['edge-architecture'];
+      let idx = 0;
+
+      function render() {
+        const s = deck.slides[idx];
+        document.getElementById('deck-tag').textContent = deck.tag;
+        document.getElementById('slide-title').textContent = s.title;
+        document.getElementById('slide-num').textContent = `Slide ${idx + 1} / ${deck.slides.length}`;
+        const ul = document.getElementById('slide-points');
+        ul.innerHTML = '';
+        s.points.forEach((pt) => {
+          const li = document.createElement('li');
+          li.textContent = pt;
+          ul.appendChild(li);
+        });
+        document.getElementById('prev-btn').disabled = idx === 0;
+        document.getElementById('next-btn').disabled = idx === deck.slides.length - 1;
+      }
+
+      document.getElementById('prev-btn').addEventListener('click', () => {
+        if (idx > 0) { idx--; render(); }
+      });
+      document.getElementById('next-btn').addEventListener('click', () => {
+        if (idx < deck.slides.length - 1) { idx++; render(); }
+      });
+      render();
+    </script>
+  </body>
+</html>

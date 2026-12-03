@@ -1,0 +1,85 @@
+@import "tailwindcss";
+
+@layer base {
+  body {
+    font-family: 'Inter', system-ui, -apple-system, sans-serif;
+  }
+
+  h1, h2, h3, .font-display {
+    font-family: 'Plus Jakarta Sans', 'Inter', system-ui, sans-serif;
+  }
+
+  code, pre, .font-mono {
+    font-family: 'JetBrains Mono', ui-monospace, SFMono-Regular, monospace;
+  }
+}
+
+/* Tom & Jerry Page 1 Animations */
+@keyframes tj-tail-wag {
+  0%, 100% { transform: rotate(-10deg); }
+  50% { transform: rotate(16deg); }
+}
+
+@keyframes tj-mouse-peek {
+  0%, 100% { transform: translateY(0px) translateX(0px); }
+  25% { transform: translateY(-4px) translateX(3px); }
+  50% { transform: translateY(0px) translateX(6px); }
+  75% { transform: translateY(-3px) translateX(2px); }
+}
+
+@keyframes tj-cheese-float {
+  0%, 100% { transform: translateY(0px) rotate(-4deg); }
+  50% { transform: translateY(-10px) rotate(4deg); }
+}
+
+@keyframes tj-spotlight-pulse {
+  0%, 100% { opacity: 0.45; transform: scale(1); }
+  50% { opacity: 0.72; transform: scale(1.06); }
+}
+
+@keyframes tj-ear-twitch {
+  0%, 88%, 100% { transform: rotate(0deg); }
+  92% { transform: rotate(-8deg); }
+  96% { transform: rotate(5deg); }
+}
+
+@keyframes tj-whisker-twitch {
+  0%, 85%, 100% { transform: scaleX(1); }
+  90% { transform: scaleX(1.08) rotate(2deg); }
+  95% { transform: scaleX(0.96) rotate(-2deg); }
+}
+
+@keyframes tj-scurry {
+  0% { transform: translateX(-30px) scaleX(1); opacity: 0; }
+  12% { opacity: 1; }
+  45% { transform: translateX(180px) scaleX(1); opacity: 1; }
+  50% { transform: translateX(180px) scaleX(-1); opacity: 1; }
+  88% { opacity: 1; }
+  100% { transform: translateX(-30px) scaleX(-1); opacity: 0; }
+}
+
+/* Google TOTP Page 2 Animations */
+@keyframes g-orbit {
+  0% { transform: rotate(0deg); }
+  100% { transform: rotate(360deg); }
+}
+
+@keyframes g-dot-bounce {
+  0%, 80%, 100% { transform: translateY(0); }
+  40% { transform: translateY(-8px); }
+}
+
+@keyframes g-shield-pulse {
+  0%, 100% { box-shadow: 0 0 0 0 rgba(66, 133, 244, 0.25); }
+  50% { box-shadow: 0 0 0 14px rgba(66, 133, 244, 0); }
+}
+
+.animate-tj-tail { animation: tj-tail-wag 2.1s ease-in-out infinite; transform-origin: 18px 80px; }
+.animate-tj-mouse { animation: tj-mouse-peek 3.2s ease-in-out infinite; }
+.animate-tj-cheese { animation: tj-cheese-float 4.2s ease-in-out infinite; }
+.animate-tj-spotlight { animation: tj-spotlight-pulse 5.5s ease-in-out infinite; }
+.animate-tj-ear { animation: tj-ear-twitch 4s ease-in-out infinite; transform-origin: center bottom; }
+.animate-tj-whisker { animation: tj-whisker-twitch 3.5s ease-in-out infinite; transform-origin: center; }
+.animate-tj-scurry { animation: tj-scurry 11s ease-in-out infinite; }
+.animate-g-orbit { animation: g-orbit 14s linear infinite; }
+.animate-g-shield { animation: g-shield-pulse 2.6s ease-in-out infinite; }
