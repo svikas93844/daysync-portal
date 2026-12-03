@@ -131,11 +131,26 @@ export function WorkspacePage() {
 
   const handleSave = async (input: PresentationInput, editingId?: number) => {
     if (editingId) {
-      await api.updatePresentation(editingId, input);
+      const res = await api.updatePresentation(editingId, input);
+      setPresentations((prev) =>
+        prev
+          .map((p) => (p.id === editingId ? res.presentation : p))
+          .sort((a, b) =>
+            a.presentationDate !== b.presentationDate
+              ? a.presentationDate.localeCompare(b.presentationDate)
+              : a.id - b.id
+          )
+      );
     } else {
-      await api.createPresentation(input);
+      const res = await api.createPresentation(input);
+      setPresentations((prev) =>
+        [...prev, res.presentation].sort((a, b) =>
+          a.presentationDate !== b.presentationDate
+            ? a.presentationDate.localeCompare(b.presentationDate)
+            : a.id - b.id
+        )
+      );
     }
-    await loadPresentations();
     navigateToDate(input.presentationDate);
   };
 
@@ -144,8 +159,16 @@ export function WorkspacePage() {
       `Delete "${item.title}" scheduled on ${item.presentationDate}?`
     );
     if (!confirmed) return;
-    await api.deletePresentation(item.id);
-    await loadPresentations();
+
+    const previous = presentations;
+    setError('');
+    setPresentations((prev) => prev.filter((p) => p.id !== item.id));
+    try {
+      await api.deletePresentation(item.id);
+    } catch (err) {
+      setPresentations(previous);
+      setError(err instanceof Error ? err.message : 'Failed to delete presentation.');
+    }
   };
 
   if (!user) return null;

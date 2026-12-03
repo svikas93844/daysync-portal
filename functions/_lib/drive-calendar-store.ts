@@ -1,6 +1,10 @@
 import { parseDriveUrl } from '../../shared/drive';
 import type { FileType, Presentation, PresentationInput } from '../../shared/types';
-import { listPresentations as listD1Presentations } from './db';
+import {
+  getAppSetting,
+  listPresentations as listD1Presentations,
+  setAppSetting,
+} from './db';
 import { ensureDaySyncFolderSafe } from './drive-folder-helper';
 import { getValidDriveAccessToken } from './google-drive';
 import type { Env } from './types';
@@ -217,11 +221,24 @@ async function writeCalendarFile(
   }
 }
 
+const CALENDAR_FILE_ID_SETTING = 'calendar_drive_file_id';
+
 async function loadOrInitDriveCalendar(
   env: Env
 ): Promise<{ accessToken: string; fileId: string; data: DriveCalendarStoreData } | null> {
   const valid = await getValidDriveAccessToken(env);
   if (!valid) return null;
+
+  // Fast path: use cached Google Drive file ID in D1 (0.2ms) to skip files.list search
+  const cachedFileId = await getAppSetting(env.DB, CALENDAR_FILE_ID_SETTING);
+  if (cachedFileId) {
+    try {
+      const data = await readCalendarFile(valid.accessToken, cachedFileId);
+      return { accessToken: valid.accessToken, fileId: cachedFileId, data };
+    } catch {
+      // Fall through to re-discover or re-create if the file was deleted/moved in Drive
+    }
+  }
 
   let folderId = valid.connection.folder_id;
   if (!folderId) {
@@ -230,6 +247,7 @@ async function loadOrInitDriveCalendar(
 
   let fileId = await findCalendarFileId(valid.accessToken, folderId);
   if (fileId) {
+    await setAppSetting(env.DB, CALENDAR_FILE_ID_SETTING, fileId);
     const data = await readCalendarFile(valid.accessToken, fileId);
     return { accessToken: valid.accessToken, fileId, data };
   }
@@ -245,6 +263,7 @@ async function loadOrInitDriveCalendar(
   };
 
   fileId = await createCalendarFile(valid.accessToken, folderId, initialData);
+  await setAppSetting(env.DB, CALENDAR_FILE_ID_SETTING, fileId);
   return { accessToken: valid.accessToken, fileId, data: initialData };
 }
 
