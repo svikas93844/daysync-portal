@@ -1,5 +1,7 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import {
+  BarChart3,
+  Calendar as CalendarTabIcon,
   CalendarCheck2,
   Eye,
   HardDrive,
@@ -10,11 +12,20 @@ import {
   Settings,
   X,
 } from 'lucide-react';
-import type { DriveFileItem, Presentation, PresentationInput } from '../../shared/types';
+import type {
+  DailyLog,
+  DailyLogInput,
+  DriveFileItem,
+  Presentation,
+  PresentationInput,
+  PresentationStatus,
+} from '../../shared/types';
+import { DailyTrackerPanel } from '../components/DailyTrackerPanel';
 import { DriveManagerModal } from '../components/DriveManagerModal';
 import { MonthlyCalendar, formatIsoDate } from '../components/MonthlyCalendar';
 import { PresentationDetail } from '../components/PresentationDetail';
 import { PresentationEditorModal } from '../components/PresentationEditorModal';
+import { ProgressDashboard } from '../components/ProgressDashboard';
 import { SecuritySettingsModal } from '../components/SecuritySettingsModal';
 import { useAuth } from '../context/AuthContext';
 import { api } from '../lib/api';
@@ -33,7 +44,9 @@ export function WorkspacePage() {
     return new Date(now.getFullYear(), now.getMonth(), 1);
   });
   const [selectedDate, setSelectedDate] = useState<string>(todayStr);
+  const [viewMode, setViewMode] = useState<'calendar' | 'dashboard'>('calendar');
   const [presentations, setPresentations] = useState<Presentation[]>([]);
+  const [dailyLogs, setDailyLogs] = useState<Record<string, DailyLog>>({});
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
 
@@ -55,9 +68,13 @@ export function WorkspacePage() {
     setLoading(true);
     setError('');
     try {
-      const res = await api.listPresentations();
-      setPresentations(res.presentations);
-      setStorageMode(res.storage ?? null);
+      const [presRes, logsRes] = await Promise.all([
+        api.listPresentations(),
+        api.listDailyLogs().catch(() => ({ dailyLogs: {} as Record<string, DailyLog> })),
+      ]);
+      setPresentations(presRes.presentations);
+      setDailyLogs(logsRes.dailyLogs);
+      setStorageMode(presRes.storage ?? null);
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Failed to load presentations.');
     } finally {
@@ -118,6 +135,7 @@ export function WorkspacePage() {
 
   const navigateToDate = (dateStr: string) => {
     setSelectedDate(dateStr);
+    setViewMode('calendar');
     const [y, m] = dateStr.split('-').map(Number);
     if (y && m) {
       setCurrentMonth(new Date(y, m - 1, 1));
@@ -171,6 +189,46 @@ export function WorkspacePage() {
     }
   };
 
+  const handleStatusChange = async (
+    item: Presentation,
+    nextStatus: PresentationStatus
+  ) => {
+    const previous = presentations;
+    setPresentations((prev) =>
+      prev.map((p) => (p.id === item.id ? { ...p, status: nextStatus } : p))
+    );
+    try {
+      const res = await api.updatePresentation(item.id, {
+        presentationDate: item.presentationDate,
+        title: item.title,
+        topicSummary: item.topicSummary,
+        speakerNotes: item.speakerNotes,
+        driveUrl: item.driveUrl,
+        fileType: item.fileType,
+        status: nextStatus,
+        durationMinutes: item.durationMinutes ?? 30,
+        tags: item.tags,
+        links: item.links,
+      });
+      setPresentations((prev) =>
+        prev.map((p) => (p.id === item.id ? res.presentation : p))
+      );
+    } catch (err) {
+      setPresentations(previous);
+      setError(err instanceof Error ? err.message : 'Failed to update status.');
+    }
+  };
+
+  const handleSaveDailyLog = async (input: DailyLogInput) => {
+    const optimistic: DailyLog = {
+      ...input,
+      updatedAt: new Date().toISOString(),
+    };
+    setDailyLogs((prev) => ({ ...prev, [input.date]: optimistic }));
+    const res = await api.saveDailyLog(input);
+    setDailyLogs((prev) => ({ ...prev, [input.date]: res.dailyLog }));
+  };
+
   if (!user) return null;
 
   return (
@@ -214,8 +272,37 @@ export function WorkspacePage() {
             </div>
           </div>
 
-          {/* Search Bar */}
-          <div className="relative w-full max-w-sm order-3 lg:order-2">
+          {/* Search & View Switcher */}
+          <div className="flex flex-1 flex-wrap items-center justify-center gap-3 order-3 lg:order-2">
+            {/* Calendar | Dashboard Switcher */}
+            <div className="inline-flex rounded-xl border border-slate-300 bg-slate-100 p-1 text-xs font-bold">
+              <button
+                type="button"
+                onClick={() => setViewMode('calendar')}
+                className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 transition ${
+                  viewMode === 'calendar'
+                    ? 'bg-white text-slate-950 shadow-sm'
+                    : 'text-slate-600 hover:text-slate-950'
+                }`}
+              >
+                <CalendarTabIcon className="h-3.5 w-3.5" />
+                Calendar
+              </button>
+              <button
+                type="button"
+                onClick={() => setViewMode('dashboard')}
+                className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 transition ${
+                  viewMode === 'dashboard'
+                    ? 'bg-white text-slate-950 shadow-sm'
+                    : 'text-slate-600 hover:text-slate-950'
+                }`}
+              >
+                <BarChart3 className="h-3.5 w-3.5" />
+                Progress Dashboard
+              </button>
+            </div>
+
+            <div className="relative w-full max-w-xs">
             <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-500" />
             <input
               type="text"
@@ -266,6 +353,7 @@ export function WorkspacePage() {
                 )}
               </div>
             )}
+            </div>
           </div>
 
           {/* Right Actions */}
@@ -343,94 +431,116 @@ export function WorkspacePage() {
           </div>
         )}
 
-        <div className="grid gap-6 xl:grid-cols-12">
-          {/* Left Column: Monthly Calendar + Quick Stats */}
-          <div className="space-y-5 xl:col-span-4">
-            <MonthlyCalendar
-              currentMonth={currentMonth}
-              selectedDate={selectedDate}
-              todayStr={todayStr}
-              presentationsByDate={presentationsByDate}
-              onMonthChange={setCurrentMonth}
-              onSelectDate={setSelectedDate}
-              onJumpToday={handleJumpToday}
-            />
+        {viewMode === 'dashboard' ? (
+          <ProgressDashboard
+            todayStr={todayStr}
+            presentations={presentations}
+            dailyLogs={dailyLogs}
+            role={user.role}
+            onJumpToDate={navigateToDate}
+            onToggleTaskFromDashboard={handleSaveDailyLog}
+            onUpdatePresentationStatus={handleStatusChange}
+          />
+        ) : (
+          <div className="grid gap-6 xl:grid-cols-12">
+            {/* Left Column: Monthly Calendar + Quick Stats */}
+            <div className="space-y-5 xl:col-span-4">
+              <MonthlyCalendar
+                currentMonth={currentMonth}
+                selectedDate={selectedDate}
+                todayStr={todayStr}
+                presentationsByDate={presentationsByDate}
+                dailyLogsByDate={dailyLogs}
+                onMonthChange={setCurrentMonth}
+                onSelectDate={setSelectedDate}
+                onJumpToday={handleJumpToday}
+              />
 
-            {/* Upcoming / Populated Dates Quick List */}
-            <section className="rounded-2xl border border-slate-300 bg-white p-4 shadow-sm">
-              <div className="mb-3 flex items-center justify-between gap-2">
-                <h3 className="font-display text-sm font-extrabold uppercase tracking-wide text-slate-900">
-                  Logged Sessions ({presentations.length})
-                </h3>
-                {loading ? (
-                  <span className="text-xs font-medium text-slate-500">Syncing...</span>
-                ) : storageMode === 'google_drive' ? (
-                  <span className="rounded-full border border-emerald-200 bg-emerald-50 px-2 py-0.5 text-[10px] font-bold text-emerald-800">
-                    Google Drive JSON
-                  </span>
-                ) : storageMode === 'd1_fallback' ? (
-                  <span className="rounded-full border border-amber-200 bg-amber-50 px-2 py-0.5 text-[10px] font-bold text-amber-800">
-                    D1 Fallback
-                  </span>
-                ) : null}
-              </div>
-
-              {presentations.length === 0 && !loading ? (
-                <p className="text-xs text-slate-500">No presentations logged yet.</p>
-              ) : (
-                <div className="max-h-64 space-y-1.5 overflow-y-auto pr-1">
-                  {presentations.map((p) => {
-                    const isCurrent = p.presentationDate === selectedDate;
-                    return (
-                      <button
-                        key={p.id}
-                        type="button"
-                        onClick={() => navigateToDate(p.presentationDate)}
-                        className={`flex w-full items-center justify-between gap-2 rounded-xl border px-3 py-2 text-left transition ${
-                          isCurrent
-                            ? 'border-blue-600 bg-blue-50 text-blue-950'
-                            : 'border-slate-200 bg-slate-50/70 text-slate-800 hover:border-slate-300 hover:bg-slate-100'
-                        }`}
-                      >
-                        <div className="min-w-0">
-                          <div className="truncate text-xs font-bold">{p.title}</div>
-                          <div className="font-mono text-[11px] text-slate-600">
-                            {p.presentationDate}
-                          </div>
-                        </div>
-                        <span className="shrink-0 rounded bg-white px-1.5 py-0.5 font-mono text-[10px] font-bold uppercase text-slate-700 border border-slate-200">
-                          {p.fileType}
-                        </span>
-                      </button>
-                    );
-                  })}
+              {/* Upcoming / Populated Dates Quick List */}
+              <section className="rounded-2xl border border-slate-300 bg-white p-4 shadow-sm">
+                <div className="mb-3 flex items-center justify-between gap-2">
+                  <h3 className="font-display text-sm font-extrabold uppercase tracking-wide text-slate-900">
+                    Logged Sessions ({presentations.length})
+                  </h3>
+                  {loading ? (
+                    <span className="text-xs font-medium text-slate-500">Syncing...</span>
+                  ) : storageMode === 'google_drive' ? (
+                    <span className="rounded-full border border-emerald-200 bg-emerald-50 px-2 py-0.5 text-[10px] font-bold text-emerald-800">
+                      Google Drive JSON
+                    </span>
+                  ) : storageMode === 'd1_fallback' ? (
+                    <span className="rounded-full border border-amber-200 bg-amber-50 px-2 py-0.5 text-[10px] font-bold text-amber-800">
+                      D1 Fallback
+                    </span>
+                  ) : null}
                 </div>
-              )}
-            </section>
-          </div>
 
-          {/* Right Column: Selected Date Workspace */}
-          <div className="xl:col-span-8">
-            <PresentationDetail
-              selectedDate={selectedDate}
-              todayStr={todayStr}
-              presentations={selectedList}
-              role={user.role}
-              onAddForDate={(date) => {
-                setEditingItem(null);
-                setEditorDate(date);
-                setEditorOpen(true);
-              }}
-              onEdit={(item) => {
-                setEditingItem(item);
-                setEditorDate(item.presentationDate);
-                setEditorOpen(true);
-              }}
-              onDelete={(item) => void handleDelete(item)}
-              onNavigateDate={navigateToDate}
-            />
+                {presentations.length === 0 && !loading ? (
+                  <p className="text-xs text-slate-500">No presentations logged yet.</p>
+                ) : (
+                  <div className="max-h-64 space-y-1.5 overflow-y-auto pr-1">
+                    {presentations.map((p) => {
+                      const isCurrent = p.presentationDate === selectedDate;
+                      return (
+                        <button
+                          key={p.id}
+                          type="button"
+                          onClick={() => navigateToDate(p.presentationDate)}
+                          className={`flex w-full items-center justify-between gap-2 rounded-xl border px-3 py-2 text-left transition ${
+                            isCurrent
+                              ? 'border-blue-600 bg-blue-50 text-blue-950'
+                              : 'border-slate-200 bg-slate-50/70 text-slate-800 hover:border-slate-300 hover:bg-slate-100'
+                          }`}
+                        >
+                          <div className="min-w-0">
+                            <div className="truncate text-xs font-bold">{p.title}</div>
+                            <div className="font-mono text-[11px] text-slate-600">
+                              {p.presentationDate}
+                            </div>
+                          </div>
+                          <span className="shrink-0 rounded border border-slate-200 bg-white px-1.5 py-0.5 font-mono text-[10px] font-bold uppercase text-slate-700">
+                            {p.fileType}
+                          </span>
+                        </button>
+                      );
+                    })}
+                  </div>
+                )}
+              </section>
+            </div>
+
+            {/* Right Column: Selected Date Workspace + Daily Process Tracker */}
+            <div className="space-y-6 xl:col-span-8">
+              <PresentationDetail
+                selectedDate={selectedDate}
+                todayStr={todayStr}
+                presentations={selectedList}
+                role={user.role}
+                onAddForDate={(date) => {
+                  setEditingItem(null);
+                  setEditorDate(date);
+                  setEditorOpen(true);
+                }}
+                onEdit={(item) => {
+                  setEditingItem(item);
+                  setEditorDate(item.presentationDate);
+                  setEditorOpen(true);
+                }}
+                onDelete={(item) => void handleDelete(item)}
+                onStatusChange={(item, status) => void handleStatusChange(item, status)}
+                onNavigateDate={navigateToDate}
+              />
+
+              <DailyTrackerPanel
+                selectedDate={selectedDate}
+                dailyLog={dailyLogs[selectedDate]}
+                allDailyLogs={dailyLogs}
+                role={user.role}
+                onSaveDailyLog={handleSaveDailyLog}
+              />
+            </div>
           </div>
-        </div>
+        )}
       </main>
 
       {/* Editor Modal */}

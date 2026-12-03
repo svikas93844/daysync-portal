@@ -1,12 +1,13 @@
 import { useMemo, useState } from 'react';
-import { Calendar as CalendarIcon, ChevronLeft, ChevronRight, FileText, Layers } from 'lucide-react';
-import type { Presentation } from '../../shared/types';
+import { Calendar as CalendarIcon, CheckCircle2, ChevronLeft, ChevronRight, FileText, Layers } from 'lucide-react';
+import type { DailyLog, Presentation } from '../../shared/types';
 
 interface MonthlyCalendarProps {
   currentMonth: Date;
   selectedDate: string;
   todayStr: string;
   presentationsByDate: Map<string, Presentation[]>;
+  dailyLogsByDate?: Record<string, DailyLog>;
   onMonthChange: (nextMonth: Date) => void;
   onSelectDate: (dateStr: string) => void;
   onJumpToday: () => void;
@@ -27,6 +28,7 @@ export function MonthlyCalendar({
   selectedDate,
   todayStr,
   presentationsByDate,
+  dailyLogsByDate,
   onMonthChange,
   onSelectDate,
   onJumpToday,
@@ -137,7 +139,12 @@ export function MonthlyCalendar({
 
           const dateStr = cell.dateStr;
           const topics = presentationsByDate.get(dateStr) ?? [];
+          const dayLog = dailyLogsByDate?.[dateStr];
+          const taskCount = dayLog?.tasks?.length ?? 0;
+          const doneCount = dayLog?.tasks?.filter((t) => t.done).length ?? 0;
           const hasTopics = topics.length > 0;
+          const hasLogActivity = taskCount > 0 || (dayLog?.studyMinutes ?? 0) > 0;
+          const hasHoverInfo = hasTopics || hasLogActivity;
           const isToday = dateStr === todayStr;
           const isSelected = dateStr === selectedDate;
           const isHovered = hoveredDate === dateStr;
@@ -154,13 +161,13 @@ export function MonthlyCalendar({
             <div
               key={dateStr}
               className="relative"
-              onMouseEnter={() => hasTopics && setHoveredDate(dateStr)}
+              onMouseEnter={() => hasHoverInfo && setHoveredDate(dateStr)}
               onMouseLeave={() => setHoveredDate((prev) => (prev === dateStr ? null : prev))}
             >
               <button
                 type="button"
                 onClick={() => onSelectDate(dateStr)}
-                onFocus={() => hasTopics && setHoveredDate(dateStr)}
+                onFocus={() => hasHoverInfo && setHoveredDate(dateStr)}
                 onBlur={() => setHoveredDate((prev) => (prev === dateStr ? null : prev))}
                 aria-label={`${dateStr}${hasTopics ? `, ${topics.length} presentation(s)` : ''}`}
                 className={`group relative flex h-14 w-full flex-col items-start justify-between rounded-xl border p-1.5 text-left transition sm:h-16 sm:p-2 ${
@@ -199,28 +206,49 @@ export function MonthlyCalendar({
                   )}
                 </div>
 
-                {hasTopics && (
+                {(hasTopics || hasLogActivity) && (
                   <div className="flex w-full items-center justify-between gap-1">
-                    <span
-                      className={`inline-flex items-center gap-1 rounded-md px-1.5 py-0.5 text-[10px] font-bold ${
-                        isSelected
-                          ? 'bg-white/20 text-white'
-                          : 'bg-emerald-100 text-emerald-800'
-                      }`}
-                    >
-                      {topics.length > 1 ? (
-                        <Layers className="h-2.5 w-2.5" />
-                      ) : (
-                        <FileText className="h-2.5 w-2.5" />
-                      )}
-                      {topics.length}
-                    </span>
+                    {hasTopics ? (
+                      <span
+                        className={`inline-flex items-center gap-1 rounded-md px-1.5 py-0.5 text-[10px] font-bold ${
+                          isSelected
+                            ? 'bg-white/20 text-white'
+                            : topics.some((t) => t.status === 'needs_revision')
+                              ? 'bg-amber-100 text-amber-900'
+                              : 'bg-emerald-100 text-emerald-800'
+                        }`}
+                      >
+                        {topics.length > 1 ? (
+                          <Layers className="h-2.5 w-2.5" />
+                        ) : (
+                          <FileText className="h-2.5 w-2.5" />
+                        )}
+                        {topics.length}
+                      </span>
+                    ) : (
+                      <span />
+                    )}
+
+                    {taskCount > 0 && (
+                      <span
+                        className={`inline-flex items-center gap-0.5 rounded px-1 py-0.5 font-mono text-[9px] font-bold ${
+                          isSelected
+                            ? 'bg-white/20 text-white'
+                            : doneCount === taskCount
+                              ? 'bg-emerald-50 text-emerald-700'
+                              : 'bg-slate-100 text-slate-700'
+                        }`}
+                      >
+                        <CheckCircle2 className="h-2.5 w-2.5" />
+                        {doneCount}/{taskCount}
+                      </span>
+                    )}
                   </div>
                 )}
               </button>
 
               {/* Floating Preview Tooltip on Hover */}
-              {hasTopics && isHovered && (
+              {hasHoverInfo && isHovered && (
                 <div
                   role="tooltip"
                   className={`pointer-events-none absolute bottom-full z-40 mb-2 w-64 rounded-xl border border-slate-800 bg-slate-950 p-3 text-white shadow-2xl ${tooltipAlignClass}`}
@@ -231,23 +259,34 @@ export function MonthlyCalendar({
                       {topics.length} {topics.length === 1 ? 'Topic' : 'Topics'}
                     </span>
                   </div>
-                  <ul className="space-y-1.5">
-                    {topics.map((t) => (
-                      <li key={t.id} className="text-xs leading-snug">
-                        <div className="flex items-start justify-between gap-2">
-                          <span className="font-semibold text-white">{t.title}</span>
-                          <span className="shrink-0 rounded bg-slate-800 px-1.5 py-0.5 font-mono text-[9px] uppercase text-amber-300">
-                            {t.fileType}
-                          </span>
-                        </div>
-                        {t.topicSummary && (
-                          <p className="mt-0.5 line-clamp-1 text-[11px] text-slate-400">
-                            {t.topicSummary}
-                          </p>
-                        )}
-                      </li>
-                    ))}
-                  </ul>
+                  {topics.length > 0 && (
+                    <ul className="space-y-1.5">
+                      {topics.map((t) => (
+                        <li key={t.id} className="text-xs leading-snug">
+                          <div className="flex items-start justify-between gap-2">
+                            <span className="font-semibold text-white">{t.title}</span>
+                            <span className="shrink-0 rounded bg-slate-800 px-1.5 py-0.5 font-mono text-[9px] uppercase text-amber-300">
+                              {t.fileType}
+                            </span>
+                          </div>
+                          {t.topicSummary && (
+                            <p className="mt-0.5 line-clamp-1 text-[11px] text-slate-400">
+                              {t.topicSummary}
+                            </p>
+                          )}
+                        </li>
+                      ))}
+                    </ul>
+                  )}
+                  {hasLogActivity && (
+                    <div className="mt-2 border-t border-slate-800 pt-1.5 text-[11px] text-emerald-300">
+                      {taskCount > 0 && <span>Tasks: {doneCount}/{taskCount} done</span>}
+                      {taskCount > 0 && (dayLog?.studyMinutes ?? 0) > 0 && <span> · </span>}
+                      {(dayLog?.studyMinutes ?? 0) > 0 && (
+                        <span>{dayLog?.studyMinutes}m study logged</span>
+                      )}
+                    </div>
+                  )}
                 </div>
               )}
             </div>

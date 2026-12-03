@@ -70,6 +70,8 @@ export const onRequestPut: PagesFunction<Env> = async ({ request, env, params })
     speakerNotes: body.speakerNotes ?? '',
     driveUrl,
     fileType: body.fileType ?? 'pptx',
+    status: body.status,
+    durationMinutes: typeof body.durationMinutes === 'number' ? body.durationMinutes : undefined,
     tags: Array.isArray(body.tags) ? body.tags : [],
     links: Array.isArray(body.links) ? body.links : [],
   };

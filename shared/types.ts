@@ -4,6 +4,8 @@ export type FileType = 'pptx' | 'pdf' | 'doc' | 'slides' | 'sheet' | 'other';
 
 export type LinkType = 'related_topic' | 'external' | 'docs' | 'repo';
 
+export type PresentationStatus = 'planned' | 'in_progress' | 'presented' | 'needs_revision';
+
 export interface AuthUser {
   id: number;
   username: string;
@@ -43,6 +45,8 @@ export interface Presentation {
   driveEmbedUrl: string;
   driveFileId: string;
   fileType: FileType;
+  status?: PresentationStatus;
+  durationMinutes?: number;
   tags: string[];
   createdBy: string;
   createdAt: string;
@@ -57,8 +61,33 @@ export interface PresentationInput {
   speakerNotes: string;
   driveUrl: string;
   fileType: FileType;
+  status?: PresentationStatus;
+  durationMinutes?: number;
   tags: string[];
   links: PresentationLink[];
+}
+
+export interface DailyTask {
+  id: string;
+  text: string;
+  done: boolean;
+}
+
+export interface DailyLog {
+  date: string; // YYYY-MM-DD
+  focusGoal: string;
+  reflection: string;
+  studyMinutes: number;
+  tasks: DailyTask[];
+  updatedAt: string;
+}
+
+export interface DailyLogInput {
+  date: string;
+  focusGoal: string;
+  reflection: string;
+  studyMinutes: number;
+  tasks: DailyTask[];
 }
 
 export interface DriveFileItem {
@@ -82,4 +111,3 @@ export interface DriveStatusResponse {
   folderId?: string;
   redirectUri: string;
 }
-

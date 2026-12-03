@@ -67,6 +67,8 @@ export const onRequestPost: PagesFunction<Env> = async ({ request, env }) => {
     speakerNotes: body.speakerNotes ?? '',
     driveUrl,
     fileType: body.fileType ?? 'pptx',
+    status: body.status ?? 'planned',
+    durationMinutes: typeof body.durationMinutes === 'number' ? body.durationMinutes : 30,
     tags: Array.isArray(body.tags) ? body.tags : [],
     links: Array.isArray(body.links) ? body.links : [],
   };

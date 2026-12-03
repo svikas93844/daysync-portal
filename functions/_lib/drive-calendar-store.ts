@@ -1,7 +1,14 @@
 import { parseDriveUrl } from '../../shared/drive';
-import type { FileType, Presentation, PresentationInput } from '../../shared/types';
+import type {
+  DailyLog,
+  DailyLogInput,
+  FileType,
+  Presentation,
+  PresentationInput,
+} from '../../shared/types';
 import {
   getAppSetting,
+  listDailyLogs as listD1DailyLogs,
   listPresentations as listD1Presentations,
   setAppSetting,
 } from './db';
@@ -16,6 +23,7 @@ export interface DriveCalendarStoreData {
   updatedAt: string;
   nextId: number;
   presentations: Presentation[];
+  dailyLogs: Record<string, DailyLog>;
 }
 
 function concatUint8Arrays(chunks: Uint8Array[]): Uint8Array {
@@ -181,12 +189,17 @@ async function readCalendarFile(
   const raw = (await res.json()) as Partial<DriveCalendarStoreData>;
   const presentations = Array.isArray(raw.presentations) ? raw.presentations : [];
   const maxId = presentations.reduce((m, p) => (p.id > m ? p.id : m), 0);
+  const dailyLogs =
+    raw.dailyLogs && typeof raw.dailyLogs === 'object' && !Array.isArray(raw.dailyLogs)
+      ? raw.dailyLogs
+      : {};
 
   return {
     version: 1,
     updatedAt: typeof raw.updatedAt === 'string' ? raw.updatedAt : new Date().toISOString(),
     nextId: typeof raw.nextId === 'number' && raw.nextId > maxId ? raw.nextId : maxId + 1,
     presentations,
+    dailyLogs,
   };
 }
 
@@ -252,14 +265,18 @@ async function loadOrInitDriveCalendar(
     return { accessToken: valid.accessToken, fileId, data };
   }
 
-  // First-time migration: export existing D1 presentations into Google Drive JSON
-  const existingFromD1 = await listD1Presentations(env.DB, {});
+  // First-time migration: export existing D1 presentations & daily logs into Google Drive JSON
+  const [existingFromD1, existingLogsFromD1] = await Promise.all([
+    listD1Presentations(env.DB, {}),
+    listD1DailyLogs(env.DB),
+  ]);
   const maxId = existingFromD1.reduce((m, p) => (p.id > m ? p.id : m), 0);
   const initialData: DriveCalendarStoreData = {
     version: 1,
     updatedAt: new Date().toISOString(),
     nextId: maxId + 1,
     presentations: existingFromD1,
+    dailyLogs: existingLogsFromD1,
   };
 
   fileId = await createCalendarFile(valid.accessToken, folderId, initialData);
@@ -311,6 +328,8 @@ export async function createPresentationInDrive(
     driveEmbedUrl: resolved.embedUrl,
     driveFileId: resolved.fileId,
     fileType: input.fileType || resolved.inferredType,
+    status: input.status || 'planned',
+    durationMinutes: typeof input.durationMinutes === 'number' ? input.durationMinutes : 30,
     tags: Array.isArray(input.tags) ? input.tags : [],
     createdBy,
     createdAt: nowIso,
@@ -359,6 +378,11 @@ export async function updatePresentationInDrive(
     driveEmbedUrl: resolved.embedUrl,
     driveFileId: resolved.fileId,
     fileType: input.fileType || resolved.inferredType,
+    status: input.status || prev.status || 'planned',
+    durationMinutes:
+      typeof input.durationMinutes === 'number'
+        ? input.durationMinutes
+        : prev.durationMinutes ?? 30,
     tags: Array.isArray(input.tags) ? input.tags : [],
     updatedAt: new Date().toISOString(),
     links: (input.links ?? [])
@@ -394,4 +418,37 @@ export async function deletePresentationInDrive(
 
   await writeCalendarFile(store.accessToken, store.fileId, store.data);
   return { deleted: true, storage: 'google_drive' };
+}
+
+export async function listDailyLogsFromDrive(
+  env: Env
+): Promise<{ dailyLogs: Record<string, DailyLog>; storage: 'google_drive' } | null> {
+  const store = await loadOrInitDriveCalendar(env);
+  if (!store) return null;
+  return { dailyLogs: store.data.dailyLogs ?? {}, storage: 'google_drive' };
+}
+
+export async function upsertDailyLogInDrive(
+  env: Env,
+  input: DailyLogInput
+): Promise<{ dailyLog: DailyLog; storage: 'google_drive' } | null> {
+  const store = await loadOrInitDriveCalendar(env);
+  if (!store) return null;
+
+  const nextLog: DailyLog = {
+    date: input.date,
+    focusGoal: (input.focusGoal ?? '').trim(),
+    reflection: input.reflection ?? '',
+    studyMinutes: Math.max(0, Math.round(input.studyMinutes || 0)),
+    tasks: Array.isArray(input.tasks) ? input.tasks : [],
+    updatedAt: new Date().toISOString(),
+  };
+
+  store.data.dailyLogs = {
+    ...(store.data.dailyLogs ?? {}),
+    [input.date]: nextLog,
+  };
+
+  await writeCalendarFile(store.accessToken, store.fileId, store.data);
+  return { dailyLog: nextLog, storage: 'google_drive' };
 }

@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import {
   CalendarPlus,
+  Clock,
   Edit3,
   ExternalLink,
   FileCode2,
@@ -12,7 +13,7 @@ import {
   Tag,
   Trash2,
 } from 'lucide-react';
-import type { Presentation, UserRole } from '../../shared/types';
+import type { Presentation, PresentationStatus, UserRole } from '../../shared/types';
 
 interface PresentationDetailProps {
   selectedDate: string;
@@ -22,8 +23,31 @@ interface PresentationDetailProps {
   onAddForDate: (date: string) => void;
   onEdit: (presentation: Presentation) => void;
   onDelete: (presentation: Presentation) => void;
+  onStatusChange?: (presentation: Presentation, status: PresentationStatus) => void;
   onNavigateDate: (dateStr: string) => void;
 }
+
+const STATUS_META: Record<
+  PresentationStatus,
+  { label: string; badgeClass: string }
+> = {
+  planned: {
+    label: 'Planned',
+    badgeClass: 'bg-slate-100 text-slate-700 border-slate-300',
+  },
+  in_progress: {
+    label: 'In Progress',
+    badgeClass: 'bg-blue-100 text-blue-800 border-blue-200',
+  },
+  presented: {
+    label: 'Presented',
+    badgeClass: 'bg-emerald-100 text-emerald-800 border-emerald-200',
+  },
+  needs_revision: {
+    label: 'Needs Revision',
+    badgeClass: 'bg-amber-100 text-amber-900 border-amber-300',
+  },
+};
 
 const NOTE_SIZE_CLASSES = {
   sm: 'text-sm leading-relaxed',
@@ -39,6 +63,7 @@ export function PresentationDetail({
   onAddForDate,
   onEdit,
   onDelete,
+  onStatusChange,
   onNavigateDate,
 }: PresentationDetailProps) {
   const [activeId, setActiveId] = useState<number | null>(null);
@@ -183,6 +208,37 @@ export function PresentationDetail({
                     <span className="rounded-md bg-slate-900 px-2 py-0.5 font-mono text-[11px] font-bold uppercase text-white">
                       {active.fileType}
                     </span>
+                    {role === 'editor' && onStatusChange ? (
+                      <select
+                        value={active.status || 'presented'}
+                        onChange={(e) =>
+                          onStatusChange(active, e.target.value as PresentationStatus)
+                        }
+                        aria-label="Topic process status"
+                        className={`rounded-md border px-2 py-0.5 text-[11px] font-bold outline-none ${
+                          STATUS_META[active.status || 'presented'].badgeClass
+                        }`}
+                      >
+                        <option value="planned">Planned</option>
+                        <option value="in_progress">In Progress</option>
+                        <option value="presented">Presented</option>
+                        <option value="needs_revision">Needs Revision</option>
+                      </select>
+                    ) : (
+                      <span
+                        className={`rounded-md border px-2 py-0.5 text-[11px] font-bold ${
+                          STATUS_META[active.status || 'presented'].badgeClass
+                        }`}
+                      >
+                        {STATUS_META[active.status || 'presented'].label}
+                      </span>
+                    )}
+                    {typeof active.durationMinutes === 'number' && active.durationMinutes > 0 && (
+                      <span className="inline-flex items-center gap-1 rounded-md border border-slate-300 bg-white px-2 py-0.5 text-[11px] font-bold text-slate-700">
+                        <Clock className="h-3 w-3 text-slate-500" />
+                        {active.durationMinutes}m
+                      </span>
+                    )}
                     {active.driveFileId && (
                       <span className="rounded-md bg-emerald-100 px-2 py-0.5 font-mono text-[11px] font-semibold text-emerald-800">
                         Google Drive ID: {active.driveFileId.slice(0, 12)}…
