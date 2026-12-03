@@ -196,6 +196,18 @@ export async function ensureDatabaseBootstrapped(db: D1Database): Promise<void> 
 
       if (!existingPresentations || existingPresentations.count === 0) {
         await seedInitialPresentations(db);
+      } else {
+        // Fix any existing uploaded PPTX/Office entries that mistakenly used docs.google.com/presentation/.../preview
+        await db
+          .prepare(
+            `UPDATE presentations
+             SET drive_embed_url = 'https://drive.google.com/file/d/' || drive_file_id || '/preview',
+                 updated_at = datetime('now')
+             WHERE drive_file_id != ''
+               AND drive_embed_url LIKE 'https://docs.google.com/presentation/d/%/preview'
+               AND (file_type IN ('pptx', 'pdf', 'other') OR drive_url LIKE '%usp=drivesdk%' OR drive_url LIKE '%rtpof=true%')`
+          )
+          .run();
       }
     })().catch((err) => {
       bootstrapPromise = null;
@@ -579,7 +591,7 @@ export async function getPresentationById(
   return hydratePresentation(row, linkRows ?? []);
 }
 
-function resolveStorageUrls(driveUrl: string): {
+function resolveStorageUrls(driveUrl: string, preferredFileType?: FileType): {
   driveUrl: string;
   embedUrl: string;
   fileId: string;
@@ -594,7 +606,7 @@ function resolveStorageUrls(driveUrl: string): {
       inferredType: 'slides',
     };
   }
-  const parsed = parseDriveUrl(trimmed);
+  const parsed = parseDriveUrl(trimmed, preferredFileType);
   if (!parsed.isValid) {
     throw new Error(parsed.error || 'Invalid Google Drive or presentation URL.');
   }
@@ -612,7 +624,7 @@ export async function createPresentation(
   createdBy: string
 ): Promise<Presentation> {
   await ensureDatabaseBootstrapped(db);
-  const resolved = resolveStorageUrls(input.driveUrl);
+  const resolved = resolveStorageUrls(input.driveUrl, input.fileType);
   const fileType = input.fileType || resolved.inferredType;
 
   const res = await db
@@ -651,7 +663,7 @@ export async function updatePresentation(
   const existing = await getPresentationById(db, id);
   if (!existing) return null;
 
-  const resolved = resolveStorageUrls(input.driveUrl);
+  const resolved = resolveStorageUrls(input.driveUrl, input.fileType);
   const fileType = input.fileType || resolved.inferredType;
 
   await db

@@ -16,8 +16,12 @@ const DRIVE_ID_REGEX = /^[a-zA-Z0-9_-]{15,}$/;
 /**
  * Converts shareable Google Drive / Docs / Slides / Sheets links into embeddable
  * preview URLs suitable for an in-browser presentation iframe.
+ *
+ * Uploaded Office binaries (.pptx/.docx/.xlsx) opened via Drive SDK often carry
+ * `docs.google.com/.../edit?usp=drivesdk` or `rtpof=true`, which fail on
+ * `docs.google.com/.../preview` (HTTP 500) and must use `drive.google.com/file/d/<ID>/preview`.
  */
-export function parseDriveUrl(rawUrl: string): ParsedDriveUrl {
+export function parseDriveUrl(rawUrl: string, preferredFileType?: FileType): ParsedDriveUrl {
   const trimmed = rawUrl.trim();
   if (!trimmed) {
     return {
@@ -77,33 +81,47 @@ export function parseDriveUrl(rawUrl: string): ParsedDriveUrl {
 
   const host = parsed.hostname.toLowerCase();
   const path = parsed.pathname;
+  const isOfficeCompatLink =
+    parsed.searchParams.get('usp') === 'drivesdk' ||
+    parsed.searchParams.get('rtpof') === 'true' ||
+    parsed.searchParams.get('sd') === 'true';
 
-  // Google Slides: https://docs.google.com/presentation/d/<ID>/...
   if (host === 'docs.google.com') {
     const slidesMatch = path.match(/\/presentation\/d\/([a-zA-Z0-9_-]+)/);
     if (slidesMatch) {
       const fileId = slidesMatch[1];
+      const useDriveFileViewer =
+        isOfficeCompatLink || preferredFileType === 'pptx' || preferredFileType === 'pdf';
       return {
         isValid: true,
         isGoogleDrive: true,
         fileId,
         originalUrl: trimmed,
-        embedUrl: `https://docs.google.com/presentation/d/${fileId}/preview`,
-        openUrl: `https://docs.google.com/presentation/d/${fileId}/edit`,
-        inferredFileType: 'slides',
+        embedUrl: useDriveFileViewer
+          ? `https://drive.google.com/file/d/${fileId}/preview`
+          : `https://docs.google.com/presentation/d/${fileId}/preview`,
+        openUrl: useDriveFileViewer
+          ? `https://drive.google.com/file/d/${fileId}/view`
+          : `https://docs.google.com/presentation/d/${fileId}/edit`,
+        inferredFileType: useDriveFileViewer ? 'pptx' : 'slides',
       };
     }
 
     const docMatch = path.match(/\/document\/d\/([a-zA-Z0-9_-]+)/);
     if (docMatch) {
       const fileId = docMatch[1];
+      const useDriveFileViewer = isOfficeCompatLink || preferredFileType === 'pdf';
       return {
         isValid: true,
         isGoogleDrive: true,
         fileId,
         originalUrl: trimmed,
-        embedUrl: `https://docs.google.com/document/d/${fileId}/preview`,
-        openUrl: `https://docs.google.com/document/d/${fileId}/view`,
+        embedUrl: useDriveFileViewer
+          ? `https://drive.google.com/file/d/${fileId}/preview`
+          : `https://docs.google.com/document/d/${fileId}/preview`,
+        openUrl: useDriveFileViewer
+          ? `https://drive.google.com/file/d/${fileId}/view`
+          : `https://docs.google.com/document/d/${fileId}/view`,
         inferredFileType: 'doc',
       };
     }
@@ -111,13 +129,18 @@ export function parseDriveUrl(rawUrl: string): ParsedDriveUrl {
     const sheetMatch = path.match(/\/spreadsheets\/d\/([a-zA-Z0-9_-]+)/);
     if (sheetMatch) {
       const fileId = sheetMatch[1];
+      const useDriveFileViewer = isOfficeCompatLink || preferredFileType === 'pdf';
       return {
         isValid: true,
         isGoogleDrive: true,
         fileId,
         originalUrl: trimmed,
-        embedUrl: `https://docs.google.com/spreadsheets/d/${fileId}/preview`,
-        openUrl: `https://docs.google.com/spreadsheets/d/${fileId}/view`,
+        embedUrl: useDriveFileViewer
+          ? `https://drive.google.com/file/d/${fileId}/preview`
+          : `https://docs.google.com/spreadsheets/d/${fileId}/preview`,
+        openUrl: useDriveFileViewer
+          ? `https://drive.google.com/file/d/${fileId}/view`
+          : `https://docs.google.com/spreadsheets/d/${fileId}/view`,
         inferredFileType: 'sheet',
       };
     }
@@ -137,7 +160,7 @@ export function parseDriveUrl(rawUrl: string): ParsedDriveUrl {
         originalUrl: trimmed,
         embedUrl: `https://drive.google.com/file/d/${fileId}/preview`,
         openUrl: `https://drive.google.com/file/d/${fileId}/view`,
-        inferredFileType: 'pptx',
+        inferredFileType: preferredFileType || 'pptx',
       };
     }
 

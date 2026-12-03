@@ -52,6 +52,25 @@ describe('Google Drive URL parser', () => {
     );
   });
 
+  it('uses drive.google.com/file/d/<ID>/preview for uploaded PPTX drivesdk links or pptx fileType', () => {
+    const sdkUrl = parseDriveUrl(
+      'https://docs.google.com/presentation/d/1Q0dwhankjQ28H_O3H7Pb2BxChoaM5ZR6/edit?usp=drivesdk'
+    );
+    expect(sdkUrl.isValid).toBe(true);
+    expect(sdkUrl.inferredFileType).toBe('pptx');
+    expect(sdkUrl.embedUrl).toBe(
+      'https://drive.google.com/file/d/1Q0dwhankjQ28H_O3H7Pb2BxChoaM5ZR6/preview'
+    );
+
+    const explicitPptx = parseDriveUrl(
+      'https://docs.google.com/presentation/d/1Q0dwhankjQ28H_O3H7Pb2BxChoaM5ZR6/edit?usp=sharing',
+      'pptx'
+    );
+    expect(explicitPptx.embedUrl).toBe(
+      'https://drive.google.com/file/d/1Q0dwhankjQ28H_O3H7Pb2BxChoaM5ZR6/preview'
+    );
+  });
+
   it('rejects empty or non-http URLs', () => {
     expect(parseDriveUrl('').isValid).toBe(false);
     expect(parseDriveUrl('javascript:alert(1)').isValid).toBe(false);

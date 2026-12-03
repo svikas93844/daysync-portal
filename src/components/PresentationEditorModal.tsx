@@ -95,8 +95,8 @@ export function PresentationEditorModal({
         error: undefined as string | undefined,
       };
     }
-    return parseDriveUrl(trimmed);
-  }, [driveUrl]);
+    return parseDriveUrl(trimmed, fileType);
+  }, [driveUrl, fileType]);
 
   if (!open) return null;
 

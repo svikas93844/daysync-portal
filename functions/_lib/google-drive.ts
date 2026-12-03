@@ -236,13 +236,14 @@ export function mapDriveApiFile(raw: {
   shared?: boolean;
 }): DriveFileItem {
   const { viewUrl, embedUrl } = buildDriveEmbedFromMime(raw.id, raw.mimeType);
+  const isNativeGoogleApp = raw.mimeType.startsWith('application/vnd.google-apps.');
   return {
     id: raw.id,
     name: raw.name,
     mimeType: raw.mimeType,
     size: Number(raw.size ?? 0),
     modifiedTime: raw.modifiedTime ?? '',
-    webViewLink: raw.webViewLink || viewUrl,
+    webViewLink: isNativeGoogleApp ? raw.webViewLink || viewUrl : viewUrl,
     embedUrl,
     inferredFileType: inferFileTypeFromMime(raw.mimeType, raw.name),
     shared: Boolean(raw.shared),
