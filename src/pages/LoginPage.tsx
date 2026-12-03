@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { Eye, EyeOff, KeyRound, Lock, ShieldCheck, Sparkles, User } from 'lucide-react';
+import { Eye, EyeOff, KeyRound, Lock, Sparkles, User } from 'lucide-react';
 import { FullPageCartoonBackdrop, TomBoardWrapper } from '../components/TomJerryScene';
 import { useAuth } from '../context/AuthContext';
 import { api } from '../lib/api';
@@ -13,7 +13,6 @@ export function LoginPage() {
   const [isHoveringForm, setIsHoveringForm] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState('');
-  const [showDemo, setShowDemo] = useState(false);
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -27,12 +26,6 @@ export function LoginPage() {
     } finally {
       setSubmitting(false);
     }
-  };
-
-  const fillDemo = (u: string, p: string) => {
-    setUsername(u);
-    setPassword(p);
-    setError('');
   };
 
   return (
@@ -192,46 +185,6 @@ export function LoginPage() {
               <KeyRound className="h-4 w-4" />
               {submitting ? 'Verifying Credentials...' : 'Continue to Google Authenticator →'}
             </button>
-
-            {/* Collapsible Demo Credentials Helper */}
-            <div className="mt-4 border-t border-slate-800 pt-3.5">
-              <button
-                type="button"
-                onClick={() => setShowDemo((v) => !v)}
-                className="flex w-full items-center justify-between text-xs font-medium text-slate-400 transition hover:text-amber-300"
-              >
-                <span className="flex items-center gap-1.5">
-                  <ShieldCheck className="h-3.5 w-3.5 text-amber-400" />
-                  Seeded Dual-Role Accounts
-                </span>
-                <span>{showDemo ? 'Hide' : 'Show'}</span>
-              </button>
-
-              {showDemo && (
-                <div className="mt-3 grid grid-cols-2 gap-2.5 text-xs">
-                  <button
-                    type="button"
-                    onClick={() => fillDemo('JERRY', 'Editor@2026!')}
-                    className="rounded-xl border border-slate-700 bg-slate-950/80 p-2.5 text-left transition hover:border-amber-400/60"
-                  >
-                    <div className="font-bold text-amber-300">JERRY (Editor)</div>
-                    <div className="mt-0.5 font-mono text-[11px] text-slate-300">JERRY</div>
-                    <div className="font-mono text-[11px] text-slate-400">Editor@2026!</div>
-                    <div className="mt-1 text-[10px] text-slate-500">Full create &amp; edit</div>
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => fillDemo('TOM', 'Viewer@2026!')}
-                    className="rounded-xl border border-slate-700 bg-slate-950/80 p-2.5 text-left transition hover:border-sky-400/60"
-                  >
-                    <div className="font-bold text-sky-300">TOM (Viewer)</div>
-                    <div className="mt-0.5 font-mono text-[11px] text-slate-300">TOM</div>
-                    <div className="font-mono text-[11px] text-slate-400">Viewer@2026!</div>
-                    <div className="mt-1 text-[10px] text-slate-500">Read-only delivery</div>
-                  </button>
-                </div>
-              )}
-            </div>
           </div>
         </form>
       </main>
