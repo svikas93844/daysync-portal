@@ -1,7 +1,5 @@
 import type {
   AuthStatusResponse,
-  DailyLog,
-  DailyLogInput,
   DriveFileItem,
   DriveStatusResponse,
   Presentation,
@@ -125,21 +123,6 @@ export const api = {
   deletePresentation: (id: number) =>
     requestJson<{ ok: boolean }>(`/api/presentations/${id}`, {
       method: 'DELETE',
-    }),
-
-  listDailyLogs: () =>
-    requestJson<{
-      dailyLogs: Record<string, DailyLog>;
-      storage?: 'google_drive' | 'd1_fallback';
-    }>('/api/daily-logs'),
-
-  saveDailyLog: (input: DailyLogInput) =>
-    requestJson<{
-      dailyLog: DailyLog;
-      storage?: 'google_drive' | 'd1_fallback';
-    }>('/api/daily-logs', {
-      method: 'PUT',
-      body: JSON.stringify(input),
     }),
 
   // Google Drive integration (Editor only)

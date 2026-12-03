@@ -1,13 +1,9 @@
 import type {
-  DailyLog,
-  DailyLogInput,
-  DailyTask,
   FileType,
   LinkType,
   Presentation,
   PresentationInput,
   PresentationLink,
-  PresentationStatus,
   UserRole,
 } from '../../shared/types';
 import { parseDriveUrl } from '../../shared/drive';
@@ -35,8 +31,6 @@ interface DbPresentationRow {
   drive_embed_url: string;
   drive_file_id: string;
   file_type: FileType;
-  status?: PresentationStatus;
-  duration_minutes?: number;
   tags: string;
   created_by: string;
   created_at: string;
@@ -150,35 +144,6 @@ export async function ensureDatabaseBootstrapped(db: D1Database): Promise<void> 
           )`
         )
         .run();
-
-      await db
-        .prepare(
-          `CREATE TABLE IF NOT EXISTS daily_logs (
-            log_date TEXT PRIMARY KEY,
-            focus_goal TEXT NOT NULL DEFAULT '',
-            reflection TEXT NOT NULL DEFAULT '',
-            study_minutes INTEGER NOT NULL DEFAULT 0,
-            tasks TEXT NOT NULL DEFAULT '[]',
-            updated_at TEXT NOT NULL DEFAULT (datetime('now'))
-          )`
-        )
-        .run();
-
-      // Ensure status and duration_minutes columns exist on presentations
-      const { results: cols } = await db
-        .prepare(`PRAGMA table_info(presentations)`)
-        .all<{ name: string }>();
-      const colNames = new Set((cols ?? []).map((c) => c.name));
-      if (!colNames.has('status')) {
-        await db
-          .prepare(`ALTER TABLE presentations ADD COLUMN status TEXT NOT NULL DEFAULT 'presented'`)
-          .run();
-      }
-      if (!colNames.has('duration_minutes')) {
-        await db
-          .prepare(`ALTER TABLE presentations ADD COLUMN duration_minutes INTEGER NOT NULL DEFAULT 30`)
-          .run();
-      }
 
       const existing = await db
         .prepare(`SELECT COUNT(*) AS count FROM users`)
@@ -536,8 +501,6 @@ function hydratePresentation(
     driveEmbedUrl: row.drive_embed_url,
     driveFileId: row.drive_file_id,
     fileType: row.file_type,
-    status: row.status || 'presented',
-    durationMinutes: typeof row.duration_minutes === 'number' ? row.duration_minutes : 30,
     tags: parsedTags,
     createdBy: row.created_by,
     createdAt: row.created_at,
@@ -667,8 +630,8 @@ export async function createPresentation(
   const res = await db
     .prepare(
       `INSERT INTO presentations
-       (presentation_date, title, topic_summary, speaker_notes, drive_url, drive_embed_url, drive_file_id, file_type, status, duration_minutes, tags, created_by)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+       (presentation_date, title, topic_summary, speaker_notes, drive_url, drive_embed_url, drive_file_id, file_type, tags, created_by)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
     )
     .bind(
       input.presentationDate,
@@ -679,8 +642,6 @@ export async function createPresentation(
       resolved.embedUrl,
       resolved.fileId,
       fileType,
-      input.status || 'planned',
-      typeof input.durationMinutes === 'number' ? input.durationMinutes : 30,
       JSON.stringify(input.tags ?? []),
       createdBy
     )
@@ -716,8 +677,6 @@ export async function updatePresentation(
            drive_embed_url = ?,
            drive_file_id = ?,
            file_type = ?,
-           status = ?,
-           duration_minutes = ?,
            tags = ?,
            updated_at = datetime('now')
        WHERE id = ?`
@@ -731,10 +690,6 @@ export async function updatePresentation(
       resolved.embedUrl,
       resolved.fileId,
       fileType,
-      input.status || existing.status || 'planned',
-      typeof input.durationMinutes === 'number'
-        ? input.durationMinutes
-        : existing.durationMinutes ?? 30,
       JSON.stringify(input.tags ?? []),
       id
     )
@@ -872,89 +827,4 @@ export async function updateDriveAccessToken(
 export async function deleteDriveConnection(db: D1Database): Promise<void> {
   await ensureDatabaseBootstrapped(db);
   await db.prepare(`DELETE FROM google_drive_tokens WHERE id = 1`).run();
-}
-
-interface DbDailyLogRow {
-  log_date: string;
-  focus_goal: string;
-  reflection: string;
-  study_minutes: number;
-  tasks: string;
-  updated_at: string;
-}
-
-function hydrateDailyLog(row: DbDailyLogRow): DailyLog {
-  let tasks: DailyTask[] = [];
-  try {
-    const parsed = JSON.parse(row.tasks);
-    if (Array.isArray(parsed)) {
-      tasks = parsed.filter(
-        (t): t is DailyTask =>
-          Boolean(t) && typeof t.id === 'string' && typeof t.text === 'string' && typeof t.done === 'boolean'
-      );
-    }
-  } catch {
-    tasks = [];
-  }
-
-  return {
-    date: row.log_date,
-    focusGoal: row.focus_goal,
-    reflection: row.reflection,
-    studyMinutes: Number(row.study_minutes) || 0,
-    tasks,
-    updatedAt: row.updated_at,
-  };
-}
-
-export async function listDailyLogs(db: D1Database): Promise<Record<string, DailyLog>> {
-  await ensureDatabaseBootstrapped(db);
-  const { results } = await db
-    .prepare(`SELECT * FROM daily_logs ORDER BY log_date ASC`)
-    .all<DbDailyLogRow>();
-
-  const out: Record<string, DailyLog> = {};
-  for (const row of results ?? []) {
-    out[row.log_date] = hydrateDailyLog(row);
-  }
-  return out;
-}
-
-export async function upsertDailyLog(db: D1Database, input: DailyLogInput): Promise<DailyLog> {
-  await ensureDatabaseBootstrapped(db);
-  await db
-    .prepare(
-      `INSERT INTO daily_logs (log_date, focus_goal, reflection, study_minutes, tasks, updated_at)
-       VALUES (?, ?, ?, ?, ?, datetime('now'))
-       ON CONFLICT(log_date) DO UPDATE SET
-         focus_goal = excluded.focus_goal,
-         reflection = excluded.reflection,
-         study_minutes = excluded.study_minutes,
-         tasks = excluded.tasks,
-         updated_at = datetime('now')`
-    )
-    .bind(
-      input.date,
-      input.focusGoal.trim(),
-      input.reflection,
-      Math.max(0, Math.round(input.studyMinutes || 0)),
-      JSON.stringify(input.tasks ?? [])
-    )
-    .run();
-
-  const row = await db
-    .prepare(`SELECT * FROM daily_logs WHERE log_date = ? LIMIT 1`)
-    .bind(input.date)
-    .first<DbDailyLogRow>();
-
-  return row
-    ? hydrateDailyLog(row)
-    : {
-        date: input.date,
-        focusGoal: input.focusGoal.trim(),
-        reflection: input.reflection,
-        studyMinutes: Math.max(0, Math.round(input.studyMinutes || 0)),
-        tasks: input.tasks ?? [],
-        updatedAt: new Date().toISOString(),
-      };
 }

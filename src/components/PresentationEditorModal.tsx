@@ -8,7 +8,6 @@ import type {
   Presentation,
   PresentationInput,
   PresentationLink,
-  PresentationStatus,
 } from '../../shared/types';
 import { api } from '../lib/api';
 
@@ -39,8 +38,6 @@ export function PresentationEditorModal({
   const [speakerNotes, setSpeakerNotes] = useState('');
   const [driveUrl, setDriveUrl] = useState('');
   const [fileType, setFileType] = useState<FileType>('slides');
-  const [status, setStatus] = useState<PresentationStatus>('planned');
-  const [durationMinutes, setDurationMinutes] = useState<number>(30);
   const [tagsRaw, setTagsRaw] = useState('');
   const [links, setLinks] = useState<PresentationLink[]>([]);
   const [saving, setSaving] = useState(false);
@@ -62,8 +59,6 @@ export function PresentationEditorModal({
       setSpeakerNotes(editing.speakerNotes);
       setDriveUrl(editing.driveUrl);
       setFileType(editing.fileType);
-      setStatus(editing.status || 'presented');
-      setDurationMinutes(editing.durationMinutes ?? 30);
       setTagsRaw(editing.tags.join(', '));
       setLinks(editing.links.map((l) => ({ ...l })));
     } else if (prefillDriveFile) {
@@ -73,8 +68,6 @@ export function PresentationEditorModal({
       setSpeakerNotes('');
       setDriveUrl(prefillDriveFile.webViewLink);
       setFileType(prefillDriveFile.inferredFileType);
-      setStatus('planned');
-      setDurationMinutes(30);
       setTagsRaw('');
       setLinks([]);
     } else {
@@ -84,8 +77,6 @@ export function PresentationEditorModal({
       setSpeakerNotes('');
       setDriveUrl('');
       setFileType('slides');
-      setStatus('planned');
-      setDurationMinutes(30);
       setTagsRaw('');
       setLinks([]);
     }
@@ -163,8 +154,6 @@ export function PresentationEditorModal({
           speakerNotes,
           driveUrl,
           fileType,
-          status,
-          durationMinutes,
           tags,
           links: cleanedLinks,
         },
@@ -201,7 +190,7 @@ export function PresentationEditorModal({
         </div>
 
         <form onSubmit={handleSubmit} className="space-y-4 p-6">
-          <div className="grid gap-4 sm:grid-cols-4">
+          <div className="grid gap-4 sm:grid-cols-3">
             <div>
               <label className="mb-1 block text-xs font-bold uppercase tracking-wide text-slate-700">
                 Presentation Date
@@ -215,7 +204,7 @@ export function PresentationEditorModal({
               />
             </div>
 
-            <div>
+            <div className="sm:col-span-2">
               <label className="mb-1 block text-xs font-bold uppercase tracking-wide text-slate-700">
                 File Format
               </label>
@@ -231,36 +220,6 @@ export function PresentationEditorModal({
                 <option value="sheet">Google Sheets</option>
                 <option value="other">Other Resource</option>
               </select>
-            </div>
-
-            <div>
-              <label className="mb-1 block text-xs font-bold uppercase tracking-wide text-slate-700">
-                Process Status
-              </label>
-              <select
-                value={status}
-                onChange={(e) => setStatus(e.target.value as PresentationStatus)}
-                className="w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm font-medium text-slate-950 outline-none focus:border-blue-600 focus:ring-2 focus:ring-blue-600/20"
-              >
-                <option value="planned">Planned</option>
-                <option value="in_progress">In Progress</option>
-                <option value="presented">Presented</option>
-                <option value="needs_revision">Needs Revision</option>
-              </select>
-            </div>
-
-            <div>
-              <label className="mb-1 block text-xs font-bold uppercase tracking-wide text-slate-700">
-                Duration (mins)
-              </label>
-              <input
-                type="number"
-                min={0}
-                step={5}
-                value={durationMinutes}
-                onChange={(e) => setDurationMinutes(Math.max(0, Number(e.target.value) || 0))}
-                className="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm font-medium text-slate-950 outline-none focus:border-blue-600 focus:ring-2 focus:ring-blue-600/20"
-              />
             </div>
           </div>
 
