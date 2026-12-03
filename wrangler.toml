@@ -1,13 +1,12 @@
-name = "secure-presentation-portal"
+name = "daysync-portal"
 compatibility_date = "2025-05-01"
 pages_build_output_dir = "dist"
 
 [[d1_databases]]
 binding = "DB"
 database_name = "presentation-portal-db"
-database_id = "00000000-0000-0000-0000-000000000000"
+database_id = "a2e040a2-0225-427c-a4ec-ee86f9deff74"
 migrations_dir = "migrations"
 
 [vars]
 APP_NAME = "DaySync"
-SESSION_SECRET = "dev-local-change-this-secret-in-cloudflare-dashboard-2026"
