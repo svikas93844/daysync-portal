@@ -4,6 +4,11 @@ import {
   getPresentationById,
   updatePresentation,
 } from '../../_lib/db';
+import {
+  deletePresentationInDrive,
+  getPresentationFromDriveById,
+  updatePresentationInDrive,
+} from '../../_lib/drive-calendar-store';
 import { errorResponse, jsonResponse, requireAuth } from '../../_lib/http';
 import type { Env } from '../../_lib/types';
 
@@ -19,9 +24,15 @@ export const onRequestGet: PagesFunction<Env> = async ({ request, env, params })
   const id = parseId(params.id);
   if (!id) return errorResponse('Invalid presentation ID.', 400);
 
+  const driveRes = await getPresentationFromDriveById(env, id);
+  if (driveRes) {
+    if (!driveRes.presentation) return errorResponse('Presentation not found.', 404);
+    return jsonResponse({ presentation: driveRes.presentation, storage: driveRes.storage });
+  }
+
   const item = await getPresentationById(env.DB, id);
   if (!item) return errorResponse('Presentation not found.', 404);
-  return jsonResponse({ presentation: item });
+  return jsonResponse({ presentation: item, storage: 'd1_fallback' });
 };
 
 export const onRequestPut: PagesFunction<Env> = async ({ request, env, params }) => {
@@ -52,19 +63,30 @@ export const onRequestPut: PagesFunction<Env> = async ({ request, env, params })
     return errorResponse('Google Drive link or presentation URL is required.', 400);
   }
 
+  const payload: PresentationInput = {
+    presentationDate,
+    title,
+    topicSummary: body.topicSummary ?? '',
+    speakerNotes: body.speakerNotes ?? '',
+    driveUrl,
+    fileType: body.fileType ?? 'pptx',
+    tags: Array.isArray(body.tags) ? body.tags : [],
+    links: Array.isArray(body.links) ? body.links : [],
+  };
+
   try {
-    const updated = await updatePresentation(env.DB, id, {
-      presentationDate,
-      title,
-      topicSummary: body.topicSummary ?? '',
-      speakerNotes: body.speakerNotes ?? '',
-      driveUrl,
-      fileType: body.fileType ?? 'pptx',
-      tags: Array.isArray(body.tags) ? body.tags : [],
-      links: Array.isArray(body.links) ? body.links : [],
-    });
+    const driveUpdated = await updatePresentationInDrive(env, id, payload);
+    if (driveUpdated) {
+      if (!driveUpdated.presentation) return errorResponse('Presentation not found.', 404);
+      return jsonResponse({
+        presentation: driveUpdated.presentation,
+        storage: driveUpdated.storage,
+      });
+    }
+
+    const updated = await updatePresentation(env.DB, id, payload);
     if (!updated) return errorResponse('Presentation not found.', 404);
-    return jsonResponse({ presentation: updated });
+    return jsonResponse({ presentation: updated, storage: 'd1_fallback' });
   } catch (err) {
     return errorResponse(
       err instanceof Error ? err.message : 'Failed to update presentation.',
@@ -80,7 +102,13 @@ export const onRequestDelete: PagesFunction<Env> = async ({ request, env, params
   const id = parseId(params.id);
   if (!id) return errorResponse('Invalid presentation ID.', 400);
 
+  const driveDeleted = await deletePresentationInDrive(env, id);
+  if (driveDeleted) {
+    if (!driveDeleted.deleted) return errorResponse('Presentation not found.', 404);
+    return jsonResponse({ ok: true, storage: driveDeleted.storage });
+  }
+
   const deleted = await deletePresentation(env.DB, id);
   if (!deleted) return errorResponse('Presentation not found.', 404);
-  return jsonResponse({ ok: true });
+  return jsonResponse({ ok: true, storage: 'd1_fallback' });
 };

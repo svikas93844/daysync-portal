@@ -102,7 +102,10 @@ export const api = {
     if (params?.date) qs.set('date', params.date);
     if (params?.q) qs.set('q', params.q);
     const suffix = qs.toString() ? `?${qs.toString()}` : '';
-    return requestJson<{ presentations: Presentation[] }>(`/api/presentations${suffix}`);
+    return requestJson<{
+      presentations: Presentation[];
+      storage?: 'google_drive' | 'd1_fallback';
+    }>(`/api/presentations${suffix}`);
   },
 
   createPresentation: (input: PresentationInput) =>

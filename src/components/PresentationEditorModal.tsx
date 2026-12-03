@@ -295,7 +295,9 @@ export function PresentationEditorModal({
                         setLoadingDriveFiles(true);
                         try {
                           const res = await api.listDriveFiles({ scope: 'all' });
-                          setDriveFiles(res.files);
+                          setDriveFiles(
+                            res.files.filter((f) => f.name !== 'daysync-calendar-data.json')
+                          );
                         } catch (err) {
                           setError(
                             err instanceof Error ? err.message : 'Failed to load Drive files.'

@@ -49,6 +49,7 @@ export function WorkspacePage() {
   const [driveOpen, setDriveOpen] = useState(false);
   const [driveConnected, setDriveConnected] = useState(false);
   const [driveBanner, setDriveBanner] = useState('');
+  const [storageMode, setStorageMode] = useState<'google_drive' | 'd1_fallback' | null>(null);
 
   const loadPresentations = useCallback(async () => {
     setLoading(true);
@@ -56,6 +57,7 @@ export function WorkspacePage() {
     try {
       const res = await api.listPresentations();
       setPresentations(res.presentations);
+      setStorageMode(res.storage ?? null);
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Failed to load presentations.');
     } finally {
@@ -333,13 +335,21 @@ export function WorkspacePage() {
 
             {/* Upcoming / Populated Dates Quick List */}
             <section className="rounded-2xl border border-slate-300 bg-white p-4 shadow-sm">
-              <div className="mb-3 flex items-center justify-between">
+              <div className="mb-3 flex items-center justify-between gap-2">
                 <h3 className="font-display text-sm font-extrabold uppercase tracking-wide text-slate-900">
                   Logged Sessions ({presentations.length})
                 </h3>
-                {loading && (
+                {loading ? (
                   <span className="text-xs font-medium text-slate-500">Syncing...</span>
-                )}
+                ) : storageMode === 'google_drive' ? (
+                  <span className="rounded-full border border-emerald-200 bg-emerald-50 px-2 py-0.5 text-[10px] font-bold text-emerald-800">
+                    Google Drive JSON
+                  </span>
+                ) : storageMode === 'd1_fallback' ? (
+                  <span className="rounded-full border border-amber-200 bg-amber-50 px-2 py-0.5 text-[10px] font-bold text-amber-800">
+                    D1 Fallback
+                  </span>
+                ) : null}
               </div>
 
               {presentations.length === 0 && !loading ? (

@@ -5,6 +5,7 @@ import {
   inferFileTypeFromMime,
   mapDriveApiFile,
 } from '../functions/_lib/google-drive';
+import { filterAndSortPresentations } from '../functions/_lib/drive-calendar-store';
 import {
   buildOtpAuthUri,
   decodeBase32,
@@ -144,6 +145,50 @@ describe('Google Drive API mapping helpers', () => {
     expect(mapped.inferredFileType).toBe('pptx');
     expect(mapped.shared).toBe(true);
     expect(mapped.embedUrl).toBe('https://drive.google.com/file/d/1AbCdEfGhIjKlMnOp/preview');
+  });
+
+  it('filters and sorts Google Drive calendar store presentations by date, month, and query', () => {
+    const items = [
+      {
+        id: 2,
+        presentationDate: '2026-12-08',
+        title: 'Solar Cells',
+        topicSummary: 'Photovoltaics',
+        speakerNotes: 'Notes',
+        driveUrl: 'https://drive.google.com/file/d/123456789012345/view',
+        driveEmbedUrl: 'https://drive.google.com/file/d/123456789012345/preview',
+        driveFileId: '123456789012345',
+        fileType: 'pptx' as const,
+        tags: ['Energy'],
+        createdBy: 'JERRY',
+        createdAt: '2026-12-03',
+        updatedAt: '2026-12-03',
+        links: [],
+      },
+      {
+        id: 1,
+        presentationDate: '2026-12-03',
+        title: 'Cloudflare Architecture',
+        topicSummary: 'Edge compute',
+        speakerNotes: '',
+        driveUrl: 'https://drive.google.com/file/d/999999999999999/view',
+        driveEmbedUrl: 'https://drive.google.com/file/d/999999999999999/preview',
+        driveFileId: '999999999999999',
+        fileType: 'slides' as const,
+        tags: ['Cloud'],
+        createdBy: 'JERRY',
+        createdAt: '2026-12-03',
+        updatedAt: '2026-12-03',
+        links: [],
+      },
+    ];
+
+    const sorted = filterAndSortPresentations(items, {});
+    expect(sorted.map((x) => x.id)).toEqual([1, 2]);
+    expect(filterAndSortPresentations(items, { query: 'solar' }).length).toBe(1);
+    expect(filterAndSortPresentations(items, { date: '2026-12-03' })[0].title).toBe(
+      'Cloudflare Architecture'
+    );
   });
 });
 

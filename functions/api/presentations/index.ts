@@ -1,5 +1,9 @@
 import type { PresentationInput } from '../../../shared/types';
 import { createPresentation, listPresentations } from '../../_lib/db';
+import {
+  createPresentationInDrive,
+  listPresentationsFromDrive,
+} from '../../_lib/drive-calendar-store';
 import { errorResponse, jsonResponse, requireAuth } from '../../_lib/http';
 import type { Env } from '../../_lib/types';
 
@@ -12,8 +16,23 @@ export const onRequestGet: PagesFunction<Env> = async ({ request, env }) => {
   const date = url.searchParams.get('date');
   const query = url.searchParams.get('q');
 
+  try {
+    const driveRes = await listPresentationsFromDrive(env, { month, date, query });
+    if (driveRes) {
+      return jsonResponse({
+        presentations: driveRes.presentations,
+        storage: driveRes.storage,
+      });
+    }
+  } catch (err) {
+    return errorResponse(
+      err instanceof Error ? err.message : 'Failed to load calendar logs from Google Drive.',
+      502
+    );
+  }
+
   const presentations = await listPresentations(env.DB, { month, date, query });
-  return jsonResponse({ presentations });
+  return jsonResponse({ presentations, storage: 'd1_fallback' });
 };
 
 export const onRequestPost: PagesFunction<Env> = async ({ request, env }) => {
@@ -41,22 +60,28 @@ export const onRequestPost: PagesFunction<Env> = async ({ request, env }) => {
     return errorResponse('Google Drive link or presentation URL is required.', 400);
   }
 
+  const payload: PresentationInput = {
+    presentationDate,
+    title,
+    topicSummary: body.topicSummary ?? '',
+    speakerNotes: body.speakerNotes ?? '',
+    driveUrl,
+    fileType: body.fileType ?? 'pptx',
+    tags: Array.isArray(body.tags) ? body.tags : [],
+    links: Array.isArray(body.links) ? body.links : [],
+  };
+
   try {
-    const created = await createPresentation(
-      env.DB,
-      {
-        presentationDate,
-        title,
-        topicSummary: body.topicSummary ?? '',
-        speakerNotes: body.speakerNotes ?? '',
-        driveUrl,
-        fileType: body.fileType ?? 'pptx',
-        tags: Array.isArray(body.tags) ? body.tags : [],
-        links: Array.isArray(body.links) ? body.links : [],
-      },
-      auth.user.username
-    );
-    return jsonResponse({ presentation: created }, 201);
+    const driveCreated = await createPresentationInDrive(env, payload, auth.user.username);
+    if (driveCreated) {
+      return jsonResponse(
+        { presentation: driveCreated.presentation, storage: driveCreated.storage },
+        201
+      );
+    }
+
+    const created = await createPresentation(env.DB, payload, auth.user.username);
+    return jsonResponse({ presentation: created, storage: 'd1_fallback' }, 201);
   } catch (err) {
     return errorResponse(
       err instanceof Error ? err.message : 'Failed to create presentation.',
