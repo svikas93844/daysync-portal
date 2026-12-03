@@ -36,7 +36,7 @@ export function LoginPage() {
   };
 
   return (
-    <div className="relative flex min-h-screen w-full flex-col justify-between overflow-hidden bg-[#070910] px-4 pb-24 pt-6 text-slate-100 sm:px-8">
+    <div className="relative flex min-h-screen w-full flex-col justify-between overflow-hidden bg-[#070910] px-4 py-6 text-slate-100 sm:px-8">
       {/* Full-Page Roaming Tom & Jerry Environment */}
       <FullPageCartoonBackdrop focusField={focusField} showPassword={showPassword} />
 
