@@ -160,7 +160,7 @@ export async function ensureDatabaseBootstrapped(db: D1Database): Promise<void> 
             `INSERT INTO users (username, display_name, password_hash, role, totp_secret, totp_enabled)
              VALUES (?, ?, ?, 'editor', ?, 0)`
           )
-          .bind('editor', 'Lead Presenter (Editor)', editorHash, generateBase32Secret())
+          .bind('JERRY', 'JERRY (Editor)', editorHash, generateBase32Secret())
           .run();
 
         await db
@@ -168,7 +168,25 @@ export async function ensureDatabaseBootstrapped(db: D1Database): Promise<void> 
             `INSERT INTO users (username, display_name, password_hash, role, totp_secret, totp_enabled)
              VALUES (?, ?, ?, 'viewer', ?, 0)`
           )
-          .bind('viewer', 'Conference Room (Viewer)', viewerHash, generateBase32Secret())
+          .bind('TOM', 'TOM (Viewer)', viewerHash, generateBase32Secret())
+          .run();
+      } else {
+        // Migrate legacy 'editor' / 'viewer' usernames to 'JERRY' / 'TOM' while preserving secrets & passwords
+        await db
+          .prepare(
+            `UPDATE users
+             SET username = 'JERRY', display_name = 'JERRY (Editor)', updated_at = datetime('now')
+             WHERE lower(username) = 'editor'
+               AND NOT EXISTS (SELECT 1 FROM users WHERE lower(username) = 'jerry')`
+          )
+          .run();
+        await db
+          .prepare(
+            `UPDATE users
+             SET username = 'TOM', display_name = 'TOM (Viewer)', updated_at = datetime('now')
+             WHERE lower(username) = 'viewer'
+               AND NOT EXISTS (SELECT 1 FROM users WHERE lower(username) = 'tom')`
+          )
           .run();
       }
 
@@ -386,6 +404,30 @@ export async function getUserByUsername(
 export async function getUserById(db: D1Database, id: number): Promise<DbUserRow | null> {
   await ensureDatabaseBootstrapped(db);
   return db.prepare(`SELECT * FROM users WHERE id = ? LIMIT 1`).bind(id).first<DbUserRow>();
+}
+
+export async function getUserByRole(db: D1Database, role: UserRole): Promise<DbUserRow | null> {
+  await ensureDatabaseBootstrapped(db);
+  return db
+    .prepare(`SELECT * FROM users WHERE role = ? ORDER BY id ASC LIMIT 1`)
+    .bind(role)
+    .first<DbUserRow>();
+}
+
+export async function listAccountSummaries(
+  db: D1Database
+): Promise<Array<{ id: number; username: string; displayName: string; role: UserRole; totpEnabled: boolean }>> {
+  await ensureDatabaseBootstrapped(db);
+  const { results } = await db
+    .prepare(`SELECT id, username, display_name, role, totp_enabled FROM users ORDER BY id ASC`)
+    .all<Pick<DbUserRow, 'id' | 'username' | 'display_name' | 'role' | 'totp_enabled'>>();
+  return (results ?? []).map((r) => ({
+    id: r.id,
+    username: r.username,
+    displayName: r.display_name,
+    role: r.role,
+    totpEnabled: r.totp_enabled === 1,
+  }));
 }
 
 export async function updateUserTotp(

@@ -173,12 +173,12 @@ export function WorkspacePage() {
                   {user.role === 'editor' ? (
                     <>
                       <Pencil className="h-3 w-3" />
-                      Editor Mode
+                      {user.username} · Editor
                     </>
                   ) : (
                     <>
                       <Eye className="h-3 w-3" />
-                      Viewer Mode (Read-Only)
+                      {user.username} · Viewer (Read-Only)
                     </>
                   )}
                 </span>
@@ -283,7 +283,7 @@ export function WorkspacePage() {
               className="inline-flex items-center gap-1.5 rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs font-bold text-slate-800 transition hover:bg-slate-100 sm:text-sm"
             >
               <Settings className="h-4 w-4" />
-              <span className="hidden sm:inline">Security</span>
+              <span className="hidden sm:inline">Passwords &amp; 2FA</span>
             </button>
 
             <button

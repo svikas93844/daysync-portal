@@ -63,11 +63,38 @@ export const api = {
       body: JSON.stringify({ pendingToken, code }),
     }),
 
-  changePassword: (currentPassword: string, newPassword: string) =>
-    requestJson<{ ok: boolean }>('/api/auth/password', {
+  changePassword: (payload: {
+    targetRole?: 'editor' | 'viewer';
+    currentPassword?: string;
+    resetToken?: string;
+    newPassword: string;
+  }) =>
+    requestJson<{ ok: boolean; username: string; role: 'editor' | 'viewer' }>('/api/auth/password', {
       method: 'POST',
-      body: JSON.stringify({ currentPassword, newPassword }),
+      body: JSON.stringify(payload),
     }),
+
+  verifyPasswordResetTotp: (targetRole: 'editor' | 'viewer', code: string) =>
+    requestJson<{
+      ok: boolean;
+      targetRole: 'editor' | 'viewer';
+      verifiedWith: string;
+      resetToken: string;
+    }>('/api/auth/password/verify-totp', {
+      method: 'POST',
+      body: JSON.stringify({ targetRole, code }),
+    }),
+
+  getAccounts: () =>
+    requestJson<{
+      accounts: Array<{
+        id: number;
+        username: string;
+        displayName: string;
+        role: 'editor' | 'viewer';
+        totpEnabled: boolean;
+      }>;
+    }>('/api/auth/accounts'),
 
   listPresentations: (params?: { month?: string; date?: string; q?: string }) => {
     const qs = new URLSearchParams();

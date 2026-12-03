@@ -84,7 +84,8 @@ export function LoginPage() {
             Welcome to DaySync
           </h1>
           <p className="mt-1 text-xs text-slate-400 sm:text-sm">
-            Step 1: Verify your Editor or Viewer credentials before Google Authenticator.
+            Step 1: Sign in as <span className="font-bold text-amber-300">JERRY</span> (Editor) or{' '}
+            <span className="font-bold text-sky-300">TOM</span> (Viewer) before Google Authenticator.
           </p>
         </div>
 
@@ -125,7 +126,7 @@ export function LoginPage() {
                   onFocus={() => setFocusField('username')}
                   onBlur={() => setFocusField('none')}
                   onChange={(e) => setUsername(e.target.value)}
-                  placeholder="editor or viewer"
+                  placeholder="JERRY or TOM"
                   className="w-full rounded-xl border border-amber-500/35 bg-slate-950/90 py-3 pl-10 pr-4 text-sm font-semibold text-white placeholder-slate-500 outline-none transition focus:border-amber-400 focus:ring-2 focus:ring-amber-400/25"
                 />
               </div>
@@ -210,21 +211,21 @@ export function LoginPage() {
                 <div className="mt-3 grid grid-cols-2 gap-2.5 text-xs">
                   <button
                     type="button"
-                    onClick={() => fillDemo('editor', 'Editor@2026!')}
+                    onClick={() => fillDemo('JERRY', 'Editor@2026!')}
                     className="rounded-xl border border-slate-700 bg-slate-950/80 p-2.5 text-left transition hover:border-amber-400/60"
                   >
-                    <div className="font-bold text-amber-300">Editor Account</div>
-                    <div className="mt-0.5 font-mono text-[11px] text-slate-300">editor</div>
+                    <div className="font-bold text-amber-300">JERRY (Editor)</div>
+                    <div className="mt-0.5 font-mono text-[11px] text-slate-300">JERRY</div>
                     <div className="font-mono text-[11px] text-slate-400">Editor@2026!</div>
                     <div className="mt-1 text-[10px] text-slate-500">Full create &amp; edit</div>
                   </button>
                   <button
                     type="button"
-                    onClick={() => fillDemo('viewer', 'Viewer@2026!')}
+                    onClick={() => fillDemo('TOM', 'Viewer@2026!')}
                     className="rounded-xl border border-slate-700 bg-slate-950/80 p-2.5 text-left transition hover:border-sky-400/60"
                   >
-                    <div className="font-bold text-sky-300">Viewer Account</div>
-                    <div className="mt-0.5 font-mono text-[11px] text-slate-300">viewer</div>
+                    <div className="font-bold text-sky-300">TOM (Viewer)</div>
+                    <div className="mt-0.5 font-mono text-[11px] text-slate-300">TOM</div>
                     <div className="font-mono text-[11px] text-slate-400">Viewer@2026!</div>
                     <div className="mt-1 text-[10px] text-slate-500">Read-only delivery</div>
                   </button>
