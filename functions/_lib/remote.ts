@@ -384,7 +384,7 @@ export async function updateRemoteSignal(
   if (patch.peerSide === 'host') {
     if (patch.offerSdp) nextOffer = patch.offerSdp;
     if (incomingIce.length > 0) {
-      nextHostIce = [...existing.hostIce, ...incomingIce].slice(-60);
+      nextHostIce = [...existing.hostIce, ...incomingIce].slice(0, 80);
     }
   } else {
     if (patch.answerSdp) {
@@ -392,6 +392,7 @@ export async function updateRemoteSignal(
       nextStatus = 'active';
       nextControllerUser = user.username;
       nextControllerRole = user.role;
+      nextControllerIce = [];
       if (!existing.answerSdp) {
         await appendRemoteAuditLog(db, {
           sessionId: existing.id,
@@ -403,7 +404,7 @@ export async function updateRemoteSignal(
       }
     }
     if (incomingIce.length > 0) {
-      nextControllerIce = [...existing.controllerIce, ...incomingIce].slice(-60);
+      nextControllerIce = [...nextControllerIce, ...incomingIce].slice(0, 80);
     }
   }
 

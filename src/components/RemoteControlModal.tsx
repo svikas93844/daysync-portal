@@ -93,19 +93,52 @@ export function RemoteControlModal({ open, user, onClose }: RemoteControlModalPr
   const pcRef = useRef<RTCPeerConnection | null>(null);
   const dcRef = useRef<RTCDataChannel | null>(null);
   const localStreamRef = useRef<MediaStream | null>(null);
+  const remoteStreamRef = useRef<MediaStream | null>(null);
   const hostVideoRef = useRef<HTMLVideoElement | null>(null);
   const remoteVideoRef = useRef<HTMLVideoElement | null>(null);
   const remoteStageRef = useRef<HTMLDivElement | null>(null);
   const pollTimerRef = useRef<number | null>(null);
-  const appliedAnswerRef = useRef(false);
+  const appliedAnswerSdpRef = useRef<string | null>(null);
   const appliedIceCountRef = useRef(0);
   const activePermissionsRef = useRef<RemotePermissions>(DEFAULT_PERMS);
   const lastMouseSentRef = useRef(0);
 
   // Keep ref in sync for DataChannel callback closure
+  // Bind captured/incoming MediaStream once the <video> element mounts
+  useEffect(() => {
+    if (activeMode === 'host' && hostVideoRef.current && localStreamRef.current) {
+      if (hostVideoRef.current.srcObject !== localStreamRef.current) {
+        hostVideoRef.current.srcObject = localStreamRef.current;
+      }
+      void hostVideoRef.current.play().catch(() => {});
+    }
+    if (activeMode === 'controller' && remoteVideoRef.current && remoteStreamRef.current) {
+      if (remoteVideoRef.current.srcObject !== remoteStreamRef.current) {
+        remoteVideoRef.current.srcObject = remoteStreamRef.current;
+      }
+      void remoteVideoRef.current.play().catch(() => {});
+    }
+  }, [activeMode, activeSession?.id, tab, rtcState]);
+
   useEffect(() => {
     activePermissionsRef.current = activeSession?.permissions ?? DEFAULT_PERMS;
   }, [activeSession?.permissions]);
+
+  // Bind captured/incoming MediaStream once the <video> element mounts
+  useEffect(() => {
+    if (activeMode === 'host' && hostVideoRef.current && localStreamRef.current) {
+      if (hostVideoRef.current.srcObject !== localStreamRef.current) {
+        hostVideoRef.current.srcObject = localStreamRef.current;
+      }
+      void hostVideoRef.current.play().catch(() => {});
+    }
+    if (activeMode === 'controller' && remoteVideoRef.current && remoteStreamRef.current) {
+      if (remoteVideoRef.current.srcObject !== remoteStreamRef.current) {
+        remoteVideoRef.current.srcObject = remoteStreamRef.current;
+      }
+      void remoteVideoRef.current.play().catch(() => {});
+    }
+  }, [activeMode, activeSession?.id, tab, rtcState]);
 
   useEffect(() => {
     const t = window.setInterval(() => {
@@ -138,7 +171,14 @@ export function RemoteControlModal({ open, user, onClose }: RemoteControlModalPr
       }
       localStreamRef.current = null;
     }
-    appliedAnswerRef.current = false;
+    remoteStreamRef.current = null;
+    if (hostVideoRef.current) {
+      hostVideoRef.current.srcObject = null;
+    }
+    if (remoteVideoRef.current) {
+      remoteVideoRef.current.srcObject = null;
+    }
+    appliedAnswerSdpRef.current = null;
     appliedIceCountRef.current = 0;
     setRtcState('disconnected');
     setActiveMode('idle');
@@ -170,6 +210,22 @@ export function RemoteControlModal({ open, user, onClose }: RemoteControlModalPr
       setCheckingStepUp(false);
     }
   }, [loadHubData]);
+
+  // Bind captured/incoming MediaStream once the <video> element mounts
+  useEffect(() => {
+    if (activeMode === 'host' && hostVideoRef.current && localStreamRef.current) {
+      if (hostVideoRef.current.srcObject !== localStreamRef.current) {
+        hostVideoRef.current.srcObject = localStreamRef.current;
+      }
+      void hostVideoRef.current.play().catch(() => {});
+    }
+    if (activeMode === 'controller' && remoteVideoRef.current && remoteStreamRef.current) {
+      if (remoteVideoRef.current.srcObject !== remoteStreamRef.current) {
+        remoteVideoRef.current.srcObject = remoteStreamRef.current;
+      }
+      void remoteVideoRef.current.play().catch(() => {});
+    }
+  }, [activeMode, activeSession?.id, tab, rtcState]);
 
   useEffect(() => {
     if (open) {
@@ -387,8 +443,59 @@ export function RemoteControlModal({ open, user, onClose }: RemoteControlModalPr
       dc.onopen = () => setRtcState('connected');
       dc.onclose = () => setRtcState('disconnected');
 
-      pc.onconnectionstatechange = () => {
-        setRtcState(pc.connectionState);
+      const updateHostRtcStatus = () => {
+        const state = pc.connectionState;
+        const ice = pc.iceConnectionState;
+        if (state === 'connected' || ice === 'connected' || ice === 'completed') {
+          setRtcState('connected');
+        } else if (state === 'failed' || ice === 'failed') {
+          setRtcState('failed');
+          setHubError(
+            'WebRTC connection failed (firewall/symmetric NAT blocked P2P). Try same Wi-Fi or configure TURN_URL in Cloudflare.'
+          );
+        } else {
+          setRtcState(state === 'new' ? 'waiting' : state);
+        }
+      };
+      pc.onconnectionstatechange = updateHostRtcStatus;
+      pc.oniceconnectionstatechange = updateHostRtcStatus;
+
+      // Buffer ICE candidates synchronously BEFORE setLocalDescription so nothing is lost
+      const iceBuffer: Array<{
+        candidate: string;
+        sdpMid?: string | null;
+        sdpMLineIndex?: number | null;
+      }> = [];
+      let hostSessionId: string | null = null;
+      let flushingIce = false;
+
+      const flushHostIce = async () => {
+        if (!hostSessionId || flushingIce || iceBuffer.length === 0) return;
+        flushingIce = true;
+        try {
+          while (iceBuffer.length > 0) {
+            const batch = iceBuffer.splice(0, iceBuffer.length);
+            await api
+              .sendRemoteSignal(hostSessionId, {
+                peerSide: 'host',
+                iceCandidates: batch,
+              })
+              .catch(() => {});
+          }
+        } finally {
+          flushingIce = false;
+        }
+      };
+
+      pc.onicecandidate = (ev) => {
+        if (ev.candidate) {
+          iceBuffer.push({
+            candidate: ev.candidate.candidate,
+            sdpMid: ev.candidate.sdpMid,
+            sdpMLineIndex: ev.candidate.sdpMLineIndex,
+          });
+          void flushHostIce();
+        }
       };
 
       const offer = await pc.createOffer();
@@ -396,6 +503,9 @@ export function RemoteControlModal({ open, user, onClose }: RemoteControlModalPr
 
       const created = await api.createRemoteSession(JSON.stringify(offer), presetPerms);
       const session = created.session;
+      hostSessionId = session.id;
+      void flushHostIce();
+
       setActiveSession(session);
       setActiveMode('host');
       setRtcState('waiting');
@@ -411,37 +521,6 @@ export function RemoteControlModal({ open, user, onClose }: RemoteControlModalPr
         };
       }
 
-      const iceBuffer: Array<{
-        candidate: string;
-        sdpMid?: string | null;
-        sdpMLineIndex?: number | null;
-      }> = [];
-      let flushingIce = false;
-
-      const flushHostIce = async () => {
-        if (flushingIce || iceBuffer.length === 0) return;
-        flushingIce = true;
-        const batch = iceBuffer.splice(0, iceBuffer.length);
-        try {
-          await api.sendRemoteSignal(session.id, {
-            peerSide: 'host',
-            iceCandidates: batch,
-          });
-        } catch {}
-        flushingIce = false;
-      };
-
-      pc.onicecandidate = (ev) => {
-        if (ev.candidate) {
-          iceBuffer.push({
-            candidate: ev.candidate.candidate,
-            sdpMid: ev.candidate.sdpMid,
-            sdpMLineIndex: ev.candidate.sdpMLineIndex,
-          });
-          void flushHostIce();
-        }
-      };
-
       // Poll for Controller SDP Answer, ICE candidates, and Governance Permission updates
       pollTimerRef.current = window.setInterval(async () => {
         try {
@@ -455,8 +534,9 @@ export function RemoteControlModal({ open, user, onClose }: RemoteControlModalPr
             return;
           }
 
-          if (latest.answerSdp && !appliedAnswerRef.current) {
-            appliedAnswerRef.current = true;
+          if (latest.answerSdp && appliedAnswerSdpRef.current !== latest.answerSdp) {
+            appliedAnswerSdpRef.current = latest.answerSdp;
+            appliedIceCountRef.current = 0;
             await pc.setRemoteDescription(JSON.parse(latest.answerSdp));
           }
 
@@ -468,7 +548,7 @@ export function RemoteControlModal({ open, user, onClose }: RemoteControlModalPr
             }
           }
         } catch {}
-      }, 1200);
+      }, 750);
 
       void loadHubData();
     } catch (err) {
@@ -503,8 +583,11 @@ export function RemoteControlModal({ open, user, onClose }: RemoteControlModalPr
       pcRef.current = pc;
 
       pc.ontrack = (ev) => {
-        if (remoteVideoRef.current && ev.streams[0]) {
-          remoteVideoRef.current.srcObject = ev.streams[0];
+        const incoming = ev.streams[0] ?? new MediaStream([ev.track]);
+        remoteStreamRef.current = incoming;
+        if (remoteVideoRef.current) {
+          remoteVideoRef.current.srcObject = incoming;
+          void remoteVideoRef.current.play().catch(() => {});
         }
       };
 
@@ -532,46 +615,48 @@ export function RemoteControlModal({ open, user, onClose }: RemoteControlModalPr
         };
       };
 
-      pc.onconnectionstatechange = () => {
-        setRtcState(pc.connectionState);
+      const updateCtrlRtcStatus = () => {
+        const state = pc.connectionState;
+        const ice = pc.iceConnectionState;
+        if (state === 'connected' || ice === 'connected' || ice === 'completed') {
+          setRtcState('connected');
+        } else if (state === 'failed' || ice === 'failed') {
+          setRtcState('failed');
+          setHubError(
+            'WebRTC connection failed (firewall/symmetric NAT blocked P2P). Try same Wi-Fi or configure TURN_URL in Cloudflare.'
+          );
+        } else {
+          setRtcState(state === 'new' ? 'connecting' : state);
+        }
       };
+      pc.onconnectionstatechange = updateCtrlRtcStatus;
+      pc.oniceconnectionstatechange = updateCtrlRtcStatus;
 
-      await pc.setRemoteDescription(JSON.parse(session.offerSdp));
-      const answer = await pc.createAnswer();
-      await pc.setLocalDescription(answer);
-
-      const updatedRes = await api.sendRemoteSignal(session.id, {
-        peerSide: 'controller',
-        answerSdp: JSON.stringify(answer),
-      });
-
-      setActiveSession(updatedRes.session);
-      setActiveMode('controller');
-      setTab('connect');
-      setRtcState('connecting');
-
-      for (const cand of updatedRes.session.hostIce) {
-        await pc.addIceCandidate(cand).catch(() => {});
-      }
-      appliedIceCountRef.current = updatedRes.session.hostIce.length;
-
+      // Register ICE handler BEFORE setLocalDescription so zero candidates are missed
       const iceBuffer: Array<{
         candidate: string;
         sdpMid?: string | null;
         sdpMLineIndex?: number | null;
       }> = [];
+      let ctrlSessionId: string | null = null;
       let flushing = false;
+
       const flushCtrlIce = async () => {
-        if (flushing || iceBuffer.length === 0) return;
+        if (!ctrlSessionId || flushing || iceBuffer.length === 0) return;
         flushing = true;
-        const batch = iceBuffer.splice(0, iceBuffer.length);
         try {
-          await api.sendRemoteSignal(session.id, {
-            peerSide: 'controller',
-            iceCandidates: batch,
-          });
-        } catch {}
-        flushing = false;
+          while (iceBuffer.length > 0) {
+            const batch = iceBuffer.splice(0, iceBuffer.length);
+            await api
+              .sendRemoteSignal(ctrlSessionId, {
+                peerSide: 'controller',
+                iceCandidates: batch,
+              })
+              .catch(() => {});
+          }
+        } finally {
+          flushing = false;
+        }
       };
 
       pc.onicecandidate = (ev) => {
@@ -584,6 +669,27 @@ export function RemoteControlModal({ open, user, onClose }: RemoteControlModalPr
           void flushCtrlIce();
         }
       };
+
+      await pc.setRemoteDescription(JSON.parse(session.offerSdp));
+      const answer = await pc.createAnswer();
+      await pc.setLocalDescription(answer);
+
+      const updatedRes = await api.sendRemoteSignal(session.id, {
+        peerSide: 'controller',
+        answerSdp: JSON.stringify(answer),
+      });
+      ctrlSessionId = updatedRes.session.id;
+      void flushCtrlIce();
+
+      setActiveSession(updatedRes.session);
+      setActiveMode('controller');
+      setTab('connect');
+      setRtcState('connecting');
+
+      for (const cand of updatedRes.session.hostIce) {
+        await pc.addIceCandidate(cand).catch(() => {});
+      }
+      appliedIceCountRef.current = updatedRes.session.hostIce.length;
 
       // Poll for new host ICE candidates, live permission updates, and session termination
       pollTimerRef.current = window.setInterval(async () => {
@@ -606,7 +712,7 @@ export function RemoteControlModal({ open, user, onClose }: RemoteControlModalPr
             }
           }
         } catch {}
-      }, 1200);
+      }, 750);
     } catch (err) {
       cleanupWebRtc();
       setHubError(err instanceof Error ? err.message : 'Failed to connect to remote host.');
@@ -1159,6 +1265,7 @@ export function RemoteControlModal({ open, user, onClose }: RemoteControlModalPr
                         <video
                           ref={remoteVideoRef}
                           autoPlay
+                          muted
                           playsInline
                           onMouseMove={(e) => {
                             if (!interactiveAllowed || !perms.mouseControl) return;
