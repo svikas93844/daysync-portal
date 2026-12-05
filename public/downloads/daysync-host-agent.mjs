@@ -49,11 +49,13 @@ Add-Type @"
 using System;
 using System.Runtime.InteropServices;
 public class DaySyncWin32 {
+  [DllImport("user32.dll")] public static extern bool SetProcessDPIAware();
   [DllImport("user32.dll")] public static extern bool SetCursorPos(int X, int Y);
   [DllImport("user32.dll")] public static extern void mouse_event(uint dwFlags, int dx, int dy, int dwData, UIntPtr dwExtraInfo);
   [DllImport("user32.dll")] public static extern int GetSystemMetrics(int nIndex);
 }
 "@
+[DaySyncWin32]::SetProcessDPIAware() | Out-Null
 function Handle-DaySyncCmd($jsonLine) {
   try {
     $cmd = $jsonLine | ConvertFrom-Json
@@ -65,15 +67,38 @@ function Handle-DaySyncCmd($jsonLine) {
         $y = [int][Math]::Round([Math]::Max(0, [Math]::Min(1, [double]$cmd.ny)) * ($h - 1))
         [DaySyncWin32]::SetCursorPos($x, $y) | Out-Null
       }
-      "mouse_click" {
+      "mouse_down" {
         $x = [int][Math]::Round([Math]::Max(0, [Math]::Min(1, [double]$cmd.nx)) * ($w - 1))
         $y = [int][Math]::Round([Math]::Max(0, [Math]::Min(1, [double]$cmd.ny)) * ($h - 1))
         [DaySyncWin32]::SetCursorPos($x, $y) | Out-Null
         if ($cmd.button -eq 2) {
           [DaySyncWin32]::mouse_event(0x0008, 0, 0, 0, [UIntPtr]::Zero)
+        } else {
+          [DaySyncWin32]::mouse_event(0x0002, 0, 0, 0, [UIntPtr]::Zero)
+        }
+      }
+      "mouse_up" {
+        $x = [int][Math]::Round([Math]::Max(0, [Math]::Min(1, [double]$cmd.nx)) * ($w - 1))
+        $y = [int][Math]::Round([Math]::Max(0, [Math]::Min(1, [double]$cmd.ny)) * ($h - 1))
+        [DaySyncWin32]::SetCursorPos($x, $y) | Out-Null
+        if ($cmd.button -eq 2) {
+          [DaySyncWin32]::mouse_event(0x0010, 0, 0, 0, [UIntPtr]::Zero)
+        } else {
+          [DaySyncWin32]::mouse_event(0x0004, 0, 0, 0, [UIntPtr]::Zero)
+        }
+      }
+      "mouse_click" {
+        $x = [int][Math]::Round([Math]::Max(0, [Math]::Min(1, [double]$cmd.nx)) * ($w - 1))
+        $y = [int][Math]::Round([Math]::Max(0, [Math]::Min(1, [double]$cmd.ny)) * ($h - 1))
+        [DaySyncWin32]::SetCursorPos($x, $y) | Out-Null
+        Start-Sleep -Milliseconds 12
+        if ($cmd.button -eq 2) {
+          [DaySyncWin32]::mouse_event(0x0008, 0, 0, 0, [UIntPtr]::Zero)
+          Start-Sleep -Milliseconds 15
           [DaySyncWin32]::mouse_event(0x0010, 0, 0, 0, [UIntPtr]::Zero)
         } else {
           [DaySyncWin32]::mouse_event(0x0002, 0, 0, 0, [UIntPtr]::Zero)
+          Start-Sleep -Milliseconds 15
           [DaySyncWin32]::mouse_event(0x0004, 0, 0, 0, [UIntPtr]::Zero)
         }
       }
@@ -81,9 +106,13 @@ function Handle-DaySyncCmd($jsonLine) {
         $x = [int][Math]::Round([Math]::Max(0, [Math]::Min(1, [double]$cmd.nx)) * ($w - 1))
         $y = [int][Math]::Round([Math]::Max(0, [Math]::Min(1, [double]$cmd.ny)) * ($h - 1))
         [DaySyncWin32]::SetCursorPos($x, $y) | Out-Null
+        Start-Sleep -Milliseconds 10
         [DaySyncWin32]::mouse_event(0x0002, 0, 0, 0, [UIntPtr]::Zero)
+        Start-Sleep -Milliseconds 12
         [DaySyncWin32]::mouse_event(0x0004, 0, 0, 0, [UIntPtr]::Zero)
+        Start-Sleep -Milliseconds 35
         [DaySyncWin32]::mouse_event(0x0002, 0, 0, 0, [UIntPtr]::Zero)
+        Start-Sleep -Milliseconds 12
         [DaySyncWin32]::mouse_event(0x0004, 0, 0, 0, [UIntPtr]::Zero)
       }
       "mouse_wheel" {
@@ -235,6 +264,11 @@ function createWsDecoder(onMessage, onClose) {
 
 const activeSockets = new Set();
 
+ps.stderr.on('data', (chunk) => {
+  const txt = chunk.toString('utf8').trim();
+  if (txt) console.error(`[PowerShell] ${txt}`);
+});
+
 ps.stdout.on('data', (chunk) => {
   const lines = chunk.toString('utf8').split(/\r?\n/).filter(Boolean);
   for (const line of lines) {
@@ -296,12 +330,18 @@ server.on('upgrade', (req, socket) => {
   );
 
   activeSockets.add(socket);
+  console.log('[Host-Agent] Browser paired on 127.0.0.1:9876 (OS mouse/keyboard active)');
   socket.write(encodeWsFrame(JSON.stringify({ type: 'companion_ready', os: 'windows' })));
 
   const feed = createWsDecoder(
     (msgStr) => {
       try {
         const msg = JSON.parse(msgStr);
+        if (msg.type === 'mouse_down' || msg.type === 'mouse_click' || msg.type === 'mouse_dblclick') {
+          console.log(`[Host-Agent] ${msg.type} button=${msg.button ?? 0}`);
+        } else if (msg.type === 'key_press') {
+          console.log(`[Host-Agent] key_press ${msg.key}`);
+        }
         if (msg.type === 'key_press') {
           const sendKey = mapBrowserKeyToSendKeys(
             msg.key,

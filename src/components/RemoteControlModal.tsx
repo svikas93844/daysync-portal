@@ -78,8 +78,10 @@ export function RemoteControlModal({ open, user, onClose }: RemoteControlModalPr
   // Windows Companion (127.0.0.1:9876)
   const [companionToken, setCompanionToken] = useState('');
   const [companionConnected, setCompanionConnected] = useState(false);
+  const [hostCompanionLinked, setHostCompanionLinked] = useState(false);
   const [companionMsg, setCompanionMsg] = useState('');
   const companionWsRef = useRef<WebSocket | null>(null);
+  const companionConnectedRef = useRef(false);
 
   // Active WebRTC Session (either Host or Controller)
   const [activeMode, setActiveMode] = useState<'idle' | 'host' | 'controller'>('idle');
@@ -103,22 +105,14 @@ export function RemoteControlModal({ open, user, onClose }: RemoteControlModalPr
   const activePermissionsRef = useRef<RemotePermissions>(DEFAULT_PERMS);
   const lastMouseSentRef = useRef(0);
 
-  // Keep ref in sync for DataChannel callback closure
-  // Bind captured/incoming MediaStream once the <video> element mounts
   useEffect(() => {
-    if (activeMode === 'host' && hostVideoRef.current && localStreamRef.current) {
-      if (hostVideoRef.current.srcObject !== localStreamRef.current) {
-        hostVideoRef.current.srcObject = localStreamRef.current;
-      }
-      void hostVideoRef.current.play().catch(() => {});
+    companionConnectedRef.current = companionConnected;
+    if (activeMode === 'host' && dcRef.current?.readyState === 'open') {
+      dcRef.current.send(
+        JSON.stringify({ type: 'host_status', companionLinked: companionConnected })
+      );
     }
-    if (activeMode === 'controller' && remoteVideoRef.current && remoteStreamRef.current) {
-      if (remoteVideoRef.current.srcObject !== remoteStreamRef.current) {
-        remoteVideoRef.current.srcObject = remoteStreamRef.current;
-      }
-      void remoteVideoRef.current.play().catch(() => {});
-    }
-  }, [activeMode, activeSession?.id, tab, rtcState]);
+  }, [companionConnected, activeMode]);
 
   useEffect(() => {
     activePermissionsRef.current = activeSession?.permissions ?? DEFAULT_PERMS;
@@ -180,6 +174,7 @@ export function RemoteControlModal({ open, user, onClose }: RemoteControlModalPr
     }
     appliedAnswerSdpRef.current = null;
     appliedIceCountRef.current = 0;
+    setHostCompanionLinked(false);
     setRtcState('disconnected');
     setActiveMode('idle');
     setRemoteCursor(null);
@@ -358,6 +353,8 @@ export function RemoteControlModal({ open, user, onClose }: RemoteControlModalPr
 
     if (
       (type === 'mouse_move' ||
+        type === 'mouse_down' ||
+        type === 'mouse_up' ||
         type === 'mouse_click' ||
         type === 'mouse_dblclick' ||
         type === 'mouse_wheel') &&
@@ -440,7 +437,15 @@ export function RemoteControlModal({ open, user, onClose }: RemoteControlModalPr
       const dc = pc.createDataChannel('daysync-control');
       dcRef.current = dc;
       dc.onmessage = (ev) => void handleHostDataChannelMessage(String(ev.data));
-      dc.onopen = () => setRtcState('connected');
+      dc.onopen = () => {
+        setRtcState('connected');
+        dc.send(
+          JSON.stringify({
+            type: 'host_status',
+            companionLinked: companionConnectedRef.current,
+          })
+        );
+      };
       dc.onclose = () => setRtcState('disconnected');
 
       const updateHostRtcStatus = () => {
@@ -602,6 +607,7 @@ export function RemoteControlModal({ open, user, onClose }: RemoteControlModalPr
               type?: string;
               text?: string;
               permissions?: RemotePermissions;
+              companionLinked?: boolean;
             };
             if (parsed.type === 'clipboard_value' && typeof parsed.text === 'string') {
               setClipboardText(parsed.text);
@@ -610,6 +616,8 @@ export function RemoteControlModal({ open, user, onClose }: RemoteControlModalPr
               setActiveSession((prev) =>
                 prev ? { ...prev, permissions: parsed.permissions! } : prev
               );
+            } else if (parsed.type === 'host_status' && typeof parsed.companionLinked === 'boolean') {
+              setHostCompanionLinked(parsed.companionLinked);
             }
           } catch {}
         };
@@ -793,9 +801,30 @@ export function RemoteControlModal({ open, user, onClose }: RemoteControlModalPr
   };
 
   const getNormalizedCoords = (e: React.MouseEvent<HTMLVideoElement>) => {
-    const rect = e.currentTarget.getBoundingClientRect();
-    const nx = Math.max(0, Math.min(1, (e.clientX - rect.left) / Math.max(1, rect.width)));
-    const ny = Math.max(0, Math.min(1, (e.clientY - rect.top) / Math.max(1, rect.height)));
+    const video = e.currentTarget;
+    const rect = video.getBoundingClientRect();
+    let contentLeft = rect.left;
+    let contentTop = rect.top;
+    let contentWidth = Math.max(1, rect.width);
+    let contentHeight = Math.max(1, rect.height);
+
+    // Account for object-contain letterboxing when video aspect != box aspect
+    if (video.videoWidth > 0 && video.videoHeight > 0 && rect.width > 0 && rect.height > 0) {
+      const videoRatio = video.videoWidth / video.videoHeight;
+      const boxRatio = rect.width / rect.height;
+      if (boxRatio > videoRatio) {
+        contentHeight = rect.height;
+        contentWidth = rect.height * videoRatio;
+        contentLeft = rect.left + (rect.width - contentWidth) / 2;
+      } else {
+        contentWidth = rect.width;
+        contentHeight = rect.width / videoRatio;
+        contentTop = rect.top + (rect.height - contentHeight) / 2;
+      }
+    }
+
+    const nx = Math.max(0, Math.min(1, (e.clientX - contentLeft) / Math.max(1, contentWidth)));
+    const ny = Math.max(0, Math.min(1, (e.clientY - contentTop) / Math.max(1, contentHeight)));
     return { nx, ny };
   };
 
@@ -1238,10 +1267,18 @@ export function RemoteControlModal({ open, user, onClose }: RemoteControlModalPr
                 <div className="space-y-4">
                   {activeMode === 'controller' && activeSession ? (
                     <div className="space-y-3">
-                      {perms.screenOnly && (
+                      {perms.screenOnly ? (
                         <div className="rounded-xl border border-amber-300 bg-amber-50 px-4 py-2 text-xs font-bold text-amber-900">
                           Screen-Only Mode enabled by Editor — mouse, keyboard, and file controls are
                           paused.
+                        </div>
+                      ) : !hostCompanionLinked ? (
+                        <div className="rounded-xl border border-amber-300 bg-amber-50 px-4 py-2 text-xs font-bold text-amber-900">
+                          Watch Mode: Host (JERRY) has not linked <strong>Windows OS Control</strong> (Step 2) yet — you can watch the live screen, and real Windows clicks/keyboard start as soon as Host pairs <code>start-host-agent.cmd</code>.
+                        </div>
+                      ) : (
+                        <div className="rounded-xl border border-emerald-300 bg-emerald-50 px-4 py-2 text-xs font-bold text-emerald-900">
+                          Windows OS Control Linked — clicks, dragging, scrolling, and typing are active on Host PC.
                         </div>
                       )}
 
@@ -1275,11 +1312,26 @@ export function RemoteControlModal({ open, user, onClose }: RemoteControlModalPr
                             const { nx, ny } = getNormalizedCoords(e);
                             sendControlEvent({ type: 'mouse_move', nx, ny });
                           }}
-                          onClick={(e) => {
+                          onMouseDown={(e) => {
                             remoteStageRef.current?.focus();
                             if (!interactiveAllowed || !perms.mouseControl) return;
                             const { nx, ny } = getNormalizedCoords(e);
-                            sendControlEvent({ type: 'mouse_click', nx, ny, button: 0 });
+                            sendControlEvent({
+                              type: 'mouse_down',
+                              nx,
+                              ny,
+                              button: e.button === 2 ? 2 : 0,
+                            });
+                          }}
+                          onMouseUp={(e) => {
+                            if (!interactiveAllowed || !perms.mouseControl) return;
+                            const { nx, ny } = getNormalizedCoords(e);
+                            sendControlEvent({
+                              type: 'mouse_up',
+                              nx,
+                              ny,
+                              button: e.button === 2 ? 2 : 0,
+                            });
                           }}
                           onDoubleClick={(e) => {
                             if (!interactiveAllowed || !perms.mouseControl) return;
@@ -1289,8 +1341,6 @@ export function RemoteControlModal({ open, user, onClose }: RemoteControlModalPr
                           onContextMenu={(e) => {
                             if (!interactiveAllowed || !perms.mouseControl) return;
                             e.preventDefault();
-                            const { nx, ny } = getNormalizedCoords(e);
-                            sendControlEvent({ type: 'mouse_click', nx, ny, button: 2 });
                           }}
                           onWheel={(e) => {
                             if (!interactiveAllowed || !perms.mouseControl) return;
