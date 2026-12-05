@@ -4,6 +4,11 @@ import type {
   DriveStatusResponse,
   Presentation,
   PresentationInput,
+  RemoteAuditLog,
+  RemoteIceCandidateItem,
+  RemotePermissions,
+  RemoteSession,
+  RemoteStepUpStatusResponse,
 } from '../../shared/types';
 
 async function requestJson<T>(url: string, init?: RequestInit): Promise<T> {
@@ -199,6 +204,88 @@ export const api = {
       `/api/drive/files/${encodeURIComponent(fileId)}`,
       {
         method: 'DELETE',
+      }
+    ),
+
+  // Remote Workstation Control + Step-Up 2FA
+  getRemoteStepUpStatus: () =>
+    requestJson<RemoteStepUpStatusResponse>('/api/remote/stepup/status'),
+
+  verifyRemoteStepUpTotp: (code: string) =>
+    requestJson<{ verified: boolean; expiresAt: number }>('/api/remote/stepup/verify-totp', {
+      method: 'POST',
+      body: JSON.stringify({ code }),
+    }),
+
+  sendRemoteStepUpGmailOtp: () =>
+    requestJson<{ ok: boolean; toEmail: string; expiresInSeconds: number }>(
+      '/api/remote/stepup/send-gmail-otp',
+      {
+        method: 'POST',
+      }
+    ),
+
+  verifyRemoteStepUpGmailOtp: (code: string) =>
+    requestJson<{ verified: boolean; expiresAt: number }>(
+      '/api/remote/stepup/verify-gmail-otp',
+      {
+        method: 'POST',
+        body: JSON.stringify({ code }),
+      }
+    ),
+
+  getRemoteIceServers: () =>
+    requestJson<{
+      iceServers: Array<{ urls: string | string[]; username?: string; credential?: string }>;
+    }>('/api/remote/ice-servers'),
+
+  listRemoteSessions: () =>
+    requestJson<{ sessions: RemoteSession[]; auditLogs: RemoteAuditLog[] }>(
+      '/api/remote/sessions'
+    ),
+
+  createRemoteSession: (offerSdp?: string) =>
+    requestJson<{ session: RemoteSession }>('/api/remote/sessions', {
+      method: 'POST',
+      body: JSON.stringify({ offerSdp }),
+    }),
+
+  getRemoteSession: (idOrCode: string) =>
+    requestJson<{ session: RemoteSession }>(
+      `/api/remote/sessions/${encodeURIComponent(idOrCode)}`
+    ),
+
+  sendRemoteSignal: (
+    id: string,
+    payload: {
+      peerSide: 'host' | 'controller';
+      offerSdp?: string;
+      answerSdp?: string;
+      iceCandidates?: RemoteIceCandidateItem[];
+    }
+  ) =>
+    requestJson<{ session: RemoteSession }>(
+      `/api/remote/sessions/${encodeURIComponent(id)}/signal`,
+      {
+        method: 'POST',
+        body: JSON.stringify(payload),
+      }
+    ),
+
+  updateRemotePermissions: (id: string, permissions: Partial<RemotePermissions>) =>
+    requestJson<{ session: RemoteSession }>(
+      `/api/remote/sessions/${encodeURIComponent(id)}/permissions`,
+      {
+        method: 'PATCH',
+        body: JSON.stringify(permissions),
+      }
+    ),
+
+  terminateRemoteSession: (id: string) =>
+    requestJson<{ session: RemoteSession }>(
+      `/api/remote/sessions/${encodeURIComponent(id)}/terminate`,
+      {
+        method: 'POST',
       }
     ),
 };

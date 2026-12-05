@@ -84,3 +84,55 @@ export interface DriveStatusResponse {
   redirectUri: string;
 }
 
+export interface RemotePermissions {
+  keyboardInput: boolean;
+  mouseControl: boolean;
+  clipboardSync: boolean;
+  fileTransfer: boolean;
+  screenOnly: boolean;
+}
+
+export type RemoteSessionStatus = 'waiting' | 'active' | 'terminated';
+
+export interface RemoteIceCandidateItem {
+  candidate: string;
+  sdpMid?: string | null;
+  sdpMLineIndex?: number | null;
+}
+
+export interface RemoteSession {
+  id: string;
+  sessionCode: string;
+  hostUsername: string;
+  hostRole: UserRole;
+  controllerUsername: string | null;
+  controllerRole: UserRole | null;
+  status: RemoteSessionStatus;
+  permissions: RemotePermissions;
+  offerSdp: string | null;
+  answerSdp: string | null;
+  hostIce: RemoteIceCandidateItem[];
+  controllerIce: RemoteIceCandidateItem[];
+  expiresAt: number;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface RemoteAuditLog {
+  id: number;
+  sessionId: string | null;
+  actorUsername: string;
+  actorRole: UserRole;
+  eventType: string;
+  details: string;
+  createdAt: string;
+}
+
+export interface RemoteStepUpStatusResponse {
+  verified: boolean;
+  expiresAt?: number;
+  gmailOtpTarget: string;
+  totpEnabled: boolean;
+}
+
+

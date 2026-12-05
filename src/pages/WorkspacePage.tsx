@@ -4,6 +4,7 @@ import {
   Eye,
   HardDrive,
   LogOut,
+  Monitor,
   Pencil,
   Plus,
   Search,
@@ -15,6 +16,7 @@ import { DriveManagerModal } from '../components/DriveManagerModal';
 import { MonthlyCalendar, formatIsoDate } from '../components/MonthlyCalendar';
 import { PresentationDetail } from '../components/PresentationDetail';
 import { PresentationEditorModal } from '../components/PresentationEditorModal';
+import { RemoteControlModal } from '../components/RemoteControlModal';
 import { SecuritySettingsModal } from '../components/SecuritySettingsModal';
 import { useAuth } from '../context/AuthContext';
 import { api } from '../lib/api';
@@ -46,6 +48,7 @@ export function WorkspacePage() {
   const [editorDate, setEditorDate] = useState<string>(todayStr);
   const [prefillDriveFile, setPrefillDriveFile] = useState<DriveFileItem | null>(null);
   const [securityOpen, setSecurityOpen] = useState(false);
+  const [remoteOpen, setRemoteOpen] = useState(false);
   const [driveOpen, setDriveOpen] = useState(false);
   const [driveConnected, setDriveConnected] = useState(false);
   const [driveBanner, setDriveBanner] = useState('');
@@ -304,6 +307,15 @@ export function WorkspacePage() {
 
             <button
               type="button"
+              onClick={() => setRemoteOpen(true)}
+              className="inline-flex items-center gap-1.5 rounded-xl border border-indigo-300 bg-indigo-50 px-3 py-2 text-xs font-bold text-indigo-800 transition hover:bg-indigo-100 sm:text-sm"
+            >
+              <Monitor className="h-4 w-4" />
+              <span className="hidden sm:inline">Remote Control</span>
+            </button>
+
+            <button
+              type="button"
               onClick={() => setSecurityOpen(true)}
               className="inline-flex items-center gap-1.5 rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs font-bold text-slate-800 transition hover:bg-slate-100 sm:text-sm"
             >
@@ -463,6 +475,13 @@ export function WorkspacePage() {
           />
         </>
       )}
+
+      {/* Remote Workstation Modal (both Editor & Viewer with Step-Up 2FA) */}
+      <RemoteControlModal
+        open={remoteOpen}
+        user={user}
+        onClose={() => setRemoteOpen(false)}
+      />
 
       {/* Security Settings Modal */}
       <SecuritySettingsModal

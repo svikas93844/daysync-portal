@@ -1,6 +1,8 @@
 export const PREAUTH_COOKIE = 'dv_preauth';
 export const SESSION_COOKIE = 'dv_session';
 export const EMAIL_OTP_COOKIE = 'dv_email_otp';
+export const REMOTE_STEPUP_COOKIE = 'dv_remote_stepup';
+export const REMOTE_EMAIL_OTP_COOKIE = 'dv_remote_email_otp';
 
 export function parseCookies(request: Request): Record<string, string> {
   const header = request.headers.get('Cookie');

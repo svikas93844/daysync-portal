@@ -8,6 +8,12 @@ import {
 import { filterAndSortPresentations } from '../functions/_lib/drive-calendar-store';
 import { encodeRfc2822Base64Url } from '../functions/_lib/gmail';
 import {
+  DEFAULT_REMOTE_PERMISSIONS,
+  generateSessionCode,
+  getStepUpInfo,
+} from '../functions/_lib/remote';
+import { REMOTE_STEPUP_COOKIE } from '../functions/_lib/cookies';
+import {
   buildOtpAuthUri,
   decodeBase32,
   generateBase32Secret,
@@ -206,6 +212,40 @@ describe('Google Drive API mapping helpers', () => {
     expect(encoded).not.toContain('+');
     expect(encoded).not.toContain('/');
     expect(encoded).not.toContain('=');
+  });
+});
+
+describe('Remote workstation step-up & governance helpers', () => {
+  it('generates 6-char session codes without ambiguous characters', () => {
+    const code = generateSessionCode();
+    expect(code).toMatch(/^[ABCDEFGHJKLMNPQRSTUVWXYZ23456789]{6}$/);
+  });
+
+  it('provides full-control default permissions and requires valid user-bound step-up token', async () => {
+    expect(DEFAULT_REMOTE_PERMISSIONS).toEqual({
+      keyboardInput: true,
+      mouseControl: true,
+      clipboardSync: true,
+      fileTransfer: true,
+      screenOnly: false,
+    });
+
+    const env = { SESSION_SECRET: 'remote-stepup-secret' } as Parameters<typeof getStepUpInfo>[1];
+    const unverifiedReq = new Request('https://daysync.pages.dev/api/remote/sessions');
+    expect(await getStepUpInfo(unverifiedReq, env, 1)).toEqual({ verified: false });
+
+    const token = await signToken(
+      { userId: 1, purpose: 'remote_stepup', nonce: 'abc123' },
+      env.SESSION_SECRET!,
+      900
+    );
+    const verifiedReq = new Request('https://daysync.pages.dev/api/remote/sessions', {
+      headers: { Cookie: `${REMOTE_STEPUP_COOKIE}=${token}` },
+    });
+    const ok = await getStepUpInfo(verifiedReq, env, 1);
+    expect(ok.verified).toBe(true);
+    expect(typeof ok.expiresAt).toBe('number');
+    expect(await getStepUpInfo(verifiedReq, env, 2)).toEqual({ verified: false });
   });
 });
 
