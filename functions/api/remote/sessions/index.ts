@@ -1,3 +1,4 @@
+import type { RemotePermissions } from '../../../../shared/types';
 import { errorResponse, jsonResponse } from '../../../_lib/http';
 import {
   createRemoteSession,
@@ -13,17 +14,18 @@ export const onRequestGet: PagesFunction<Env> = async ({ request, env }) => {
 
   const [sessions, auditLogs] = await Promise.all([
     listActiveRemoteSessions(env.DB),
-    listRemoteAuditLogs(env.DB, 40),
+    auth.user.role === 'editor' ? listRemoteAuditLogs(env.DB, 40) : Promise.resolve([]),
   ]);
 
   return jsonResponse({ sessions, auditLogs });
 };
 
 export const onRequestPost: PagesFunction<Env> = async ({ request, env }) => {
-  const auth = await requireRemoteStepUp(request, env);
+  // Strictly Editor (JERRY) can click Share This PC to host a workstation session
+  const auth = await requireRemoteStepUp(request, env, 'editor');
   if ('response' in auth) return auth.response;
 
-  let body: { offerSdp?: string } = {};
+  let body: { offerSdp?: string; permissions?: Partial<RemotePermissions> } = {};
   try {
     body = await request.json();
   } catch {
@@ -31,7 +33,12 @@ export const onRequestPost: PagesFunction<Env> = async ({ request, env }) => {
   }
 
   try {
-    const session = await createRemoteSession(env.DB, auth.user, body.offerSdp ?? null);
+    const session = await createRemoteSession(
+      env.DB,
+      auth.user,
+      body.offerSdp ?? null,
+      body.permissions ?? null
+    );
     return jsonResponse({ session }, 201);
   } catch (err) {
     return errorResponse(

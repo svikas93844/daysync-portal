@@ -11,6 +11,7 @@ import {
   DEFAULT_REMOTE_PERMISSIONS,
   generateSessionCode,
   getStepUpInfo,
+  mergeRemotePermissions,
 } from '../functions/_lib/remote';
 import { REMOTE_STEPUP_COOKIE } from '../functions/_lib/cookies';
 import {
@@ -246,6 +247,25 @@ describe('Remote workstation step-up & governance helpers', () => {
     expect(ok.verified).toBe(true);
     expect(typeof ok.expiresAt).toBe('number');
     expect(await getStepUpInfo(verifiedReq, env, 2)).toEqual({ verified: false });
+  });
+
+  it('merges preset and partial permission updates onto defaults cleanly', () => {
+    expect(mergeRemotePermissions(DEFAULT_REMOTE_PERMISSIONS, null)).toEqual(
+      DEFAULT_REMOTE_PERMISSIONS
+    );
+    expect(
+      mergeRemotePermissions(DEFAULT_REMOTE_PERMISSIONS, {
+        mouseControl: false,
+        keyboardInput: false,
+        screenOnly: true,
+      })
+    ).toEqual({
+      keyboardInput: false,
+      mouseControl: false,
+      clipboardSync: true,
+      fileTransfer: true,
+      screenOnly: true,
+    });
   });
 });
 

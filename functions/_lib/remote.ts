@@ -260,10 +260,29 @@ async function expireOldSessions(db: D1Database): Promise<void> {
     .run();
 }
 
+export function mergeRemotePermissions(
+  base: RemotePermissions,
+  patch?: Partial<RemotePermissions> | null
+): RemotePermissions {
+  if (!patch) return { ...base };
+  return {
+    keyboardInput:
+      typeof patch.keyboardInput === 'boolean' ? patch.keyboardInput : base.keyboardInput,
+    mouseControl:
+      typeof patch.mouseControl === 'boolean' ? patch.mouseControl : base.mouseControl,
+    clipboardSync:
+      typeof patch.clipboardSync === 'boolean' ? patch.clipboardSync : base.clipboardSync,
+    fileTransfer:
+      typeof patch.fileTransfer === 'boolean' ? patch.fileTransfer : base.fileTransfer,
+    screenOnly: typeof patch.screenOnly === 'boolean' ? patch.screenOnly : base.screenOnly,
+  };
+}
+
 export async function createRemoteSession(
   db: D1Database,
   hostUser: AuthUser,
-  offerSdp?: string | null
+  offerSdp?: string | null,
+  initialPermissions?: Partial<RemotePermissions> | null
 ): Promise<RemoteSession> {
   await ensureRemoteTables(db);
   await expireOldSessions(db);
@@ -271,6 +290,7 @@ export async function createRemoteSession(
   const id = crypto.randomUUID();
   const sessionCode = generateSessionCode();
   const expiresAt = Math.floor(Date.now() / 1000) + 1800; // 30 minutes max
+  const mergedPermissions = mergeRemotePermissions(DEFAULT_REMOTE_PERMISSIONS, initialPermissions);
 
   await db
     .prepare(
@@ -283,7 +303,7 @@ export async function createRemoteSession(
       sessionCode,
       hostUser.username,
       hostUser.role,
-      JSON.stringify(DEFAULT_REMOTE_PERMISSIONS),
+      JSON.stringify(mergedPermissions),
       offerSdp ?? null,
       expiresAt
     )
@@ -294,7 +314,7 @@ export async function createRemoteSession(
     actorUsername: hostUser.username,
     actorRole: hostUser.role,
     eventType: 'session_created',
-    details: `Armed host workstation session (${sessionCode})`,
+    details: `Shared host workstation (${sessionCode}) with screenOnly=${mergedPermissions.screenOnly}, mouse=${mergedPermissions.mouseControl}, keyboard=${mergedPermissions.keyboardInput}, clipboard=${mergedPermissions.clipboardSync}, fileTransfer=${mergedPermissions.fileTransfer}`,
   });
 
   const created = await getRemoteSessionByIdOrCode(db, id);
@@ -424,28 +444,7 @@ export async function updateRemotePermissions(
   const existing = await getRemoteSessionByIdOrCode(db, sessionId);
   if (!existing || existing.status === 'terminated') return null;
 
-  const merged: RemotePermissions = {
-    keyboardInput:
-      typeof nextPerms.keyboardInput === 'boolean'
-        ? nextPerms.keyboardInput
-        : existing.permissions.keyboardInput,
-    mouseControl:
-      typeof nextPerms.mouseControl === 'boolean'
-        ? nextPerms.mouseControl
-        : existing.permissions.mouseControl,
-    clipboardSync:
-      typeof nextPerms.clipboardSync === 'boolean'
-        ? nextPerms.clipboardSync
-        : existing.permissions.clipboardSync,
-    fileTransfer:
-      typeof nextPerms.fileTransfer === 'boolean'
-        ? nextPerms.fileTransfer
-        : existing.permissions.fileTransfer,
-    screenOnly:
-      typeof nextPerms.screenOnly === 'boolean'
-        ? nextPerms.screenOnly
-        : existing.permissions.screenOnly,
-  };
+  const merged = mergeRemotePermissions(existing.permissions, nextPerms);
 
   await db
     .prepare(

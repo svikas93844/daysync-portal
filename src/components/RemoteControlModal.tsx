@@ -44,7 +44,16 @@ const DEFAULT_PERMS: RemotePermissions = {
   screenOnly: false,
 };
 
+const PERMISSION_OPTIONS = [
+  { key: 'screenOnly', label: 'Screen-Only', icon: Eye },
+  { key: 'mouseControl', label: 'Mouse Control', icon: MousePointer },
+  { key: 'keyboardInput', label: 'Keyboard Input', icon: Keyboard },
+  { key: 'clipboardSync', label: 'Clipboard Sync', icon: Clipboard },
+  { key: 'fileTransfer', label: 'File Transfer', icon: FileUp },
+] as const;
+
 export function RemoteControlModal({ open, user, onClose }: RemoteControlModalProps) {
+  const isEditor = user.role === 'editor';
   // Step-Up 2FA Gate
   const [stepUp, setStepUp] = useState<RemoteStepUpStatusResponse | null>(null);
   const [checkingStepUp, setCheckingStepUp] = useState(false);
@@ -56,8 +65,11 @@ export function RemoteControlModal({ open, user, onClose }: RemoteControlModalPr
   const [gmailCooldown, setGmailCooldown] = useState(0);
   const [gmailExpiresIn, setGmailExpiresIn] = useState(0);
 
-  // Hub Tabs
-  const [tab, setTab] = useState<'host' | 'connect' | 'audit'>('host');
+  // Hub Tabs & Editor Preset Permissions
+  const [tab, setTab] = useState<'host' | 'connect' | 'audit'>(() =>
+    user.role === 'editor' ? 'host' : 'connect'
+  );
+  const [presetPerms, setPresetPerms] = useState<RemotePermissions>(DEFAULT_PERMS);
   const [sessions, setSessions] = useState<RemoteSession[]>([]);
   const [auditLogs, setAuditLogs] = useState<RemoteAuditLog[]>([]);
   const [hubError, setHubError] = useState('');
@@ -164,12 +176,13 @@ export function RemoteControlModal({ open, user, onClose }: RemoteControlModalPr
       setHubError('');
       setHubNotice('');
       setOtpCode('');
+      setTab(user.role === 'editor' ? 'host' : 'connect');
       void checkStepUpStatus();
     } else {
       cleanupWebRtc();
       setActiveSession(null);
     }
-  }, [open, checkStepUpStatus, cleanupWebRtc]);
+  }, [open, user.role, checkStepUpStatus, cleanupWebRtc]);
 
   if (!open) return null;
 
@@ -381,7 +394,7 @@ export function RemoteControlModal({ open, user, onClose }: RemoteControlModalPr
       const offer = await pc.createOffer();
       await pc.setLocalDescription(offer);
 
-      const created = await api.createRemoteSession(JSON.stringify(offer));
+      const created = await api.createRemoteSession(JSON.stringify(offer), presetPerms);
       const session = created.session;
       setActiveSession(session);
       setActiveMode('host');
@@ -633,6 +646,39 @@ export function RemoteControlModal({ open, user, onClose }: RemoteControlModalPr
     }
   };
 
+  const renderPermissionPills = (
+    targetPerms: RemotePermissions,
+    interactive: boolean,
+    onToggle: (key: keyof RemotePermissions) => void
+  ) => (
+    <div className="flex flex-wrap items-center gap-2">
+      {PERMISSION_OPTIONS.map(({ key, label, icon: Icon }) => {
+        const active = targetPerms[key];
+        const isScreenOnlyLock = key === 'screenOnly';
+        return (
+          <button
+            key={key}
+            type="button"
+            disabled={!interactive}
+            onClick={() => onToggle(key)}
+            className={`inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-1.5 text-xs font-bold transition ${
+              isScreenOnlyLock
+                ? active
+                  ? 'border-amber-400 bg-amber-100 text-amber-950'
+                  : 'border-slate-300 bg-white text-slate-600'
+                : active && !targetPerms.screenOnly
+                  ? 'border-emerald-300 bg-emerald-50 text-emerald-900'
+                  : 'border-slate-300 bg-slate-100 text-slate-500 line-through'
+            } ${!interactive ? 'cursor-default' : 'hover:brightness-95'}`}
+          >
+            <Icon className="h-3.5 w-3.5" />
+            {label}: {active ? 'ON' : 'OFF'}
+          </button>
+        );
+      })}
+    </div>
+  );
+
   // Controller Mouse/Key/Clipboard/File Helpers
   const sendControlEvent = (payload: Record<string, unknown>) => {
     if (dcRef.current && dcRef.current.readyState === 'open') {
@@ -836,49 +882,44 @@ export function RemoteControlModal({ open, user, onClose }: RemoteControlModalPr
           ) : (
             /* REMOTE WORKSTATION HUB */
             <div className="space-y-5">
-              {/* Tabs */}
+              {/* Tabs (Editor: Share This PC + Audit Log; Viewer: Access Remote Desktop only) */}
               <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-200 pb-3">
-                <div className="inline-flex rounded-xl border border-slate-300 bg-slate-100 p-1 text-xs font-bold">
-                  <button
-                    type="button"
-                    onClick={() => setTab('host')}
-                    className={`inline-flex items-center gap-1.5 rounded-lg px-3.5 py-2 transition ${
-                      tab === 'host'
-                        ? 'bg-white text-slate-950 shadow-sm'
-                        : 'text-slate-600 hover:text-slate-950'
-                    }`}
-                  >
-                    <Monitor className="h-3.5 w-3.5" />
-                    Host This PC (Arm)
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setTab('connect')}
-                    className={`inline-flex items-center gap-1.5 rounded-lg px-3.5 py-2 transition ${
-                      tab === 'connect'
-                        ? 'bg-white text-slate-950 shadow-sm'
-                        : 'text-slate-600 hover:text-slate-950'
-                    }`}
-                  >
-                    <Wifi className="h-3.5 w-3.5" />
-                    Connect to Host
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setTab('audit');
-                      void loadHubData();
-                    }}
-                    className={`inline-flex items-center gap-1.5 rounded-lg px-3.5 py-2 transition ${
-                      tab === 'audit'
-                        ? 'bg-white text-slate-950 shadow-sm'
-                        : 'text-slate-600 hover:text-slate-950'
-                    }`}
-                  >
-                    <History className="h-3.5 w-3.5" />
-                    Audit Log ({auditLogs.length})
-                  </button>
-                </div>
+                {isEditor ? (
+                  <div className="inline-flex rounded-xl border border-slate-300 bg-slate-100 p-1 text-xs font-bold">
+                    <button
+                      type="button"
+                      onClick={() => setTab('host')}
+                      className={`inline-flex items-center gap-1.5 rounded-lg px-3.5 py-2 transition ${
+                        tab === 'host'
+                          ? 'bg-white text-slate-950 shadow-sm'
+                          : 'text-slate-600 hover:text-slate-950'
+                      }`}
+                    >
+                      <Monitor className="h-3.5 w-3.5" />
+                      Share This PC
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setTab('audit');
+                        void loadHubData();
+                      }}
+                      className={`inline-flex items-center gap-1.5 rounded-lg px-3.5 py-2 transition ${
+                        tab === 'audit'
+                          ? 'bg-white text-slate-950 shadow-sm'
+                          : 'text-slate-600 hover:text-slate-950'
+                      }`}
+                    >
+                      <History className="h-3.5 w-3.5" />
+                      Audit Log ({auditLogs.length})
+                    </button>
+                  </div>
+                ) : (
+                  <div className="inline-flex items-center gap-2 text-sm font-extrabold text-slate-950">
+                    <Wifi className="h-4 w-4 text-blue-600" />
+                    Access Remote Desktop (Shared by Editor)
+                  </div>
+                )}
 
                 <button
                   type="button"
@@ -937,60 +978,40 @@ export function RemoteControlModal({ open, user, onClose }: RemoteControlModalPr
 
                   <div className="flex flex-wrap items-center gap-2">
                     <span className="text-[11px] font-extrabold uppercase tracking-wide text-slate-500 mr-1">
-                      {user.role === 'editor'
-                        ? 'Editor Governance (Live Toggles):'
-                        : 'Session Permissions:'}
+                      {isEditor
+                        ? 'Viewer Access Governance (Live Toggles):'
+                        : 'Allowed by Editor:'}
                     </span>
-                    {(
-                      [
-                        { key: 'screenOnly', label: 'Screen-Only', icon: Eye },
-                        { key: 'mouseControl', label: 'Mouse Control', icon: MousePointer },
-                        { key: 'keyboardInput', label: 'Keyboard Input', icon: Keyboard },
-                        { key: 'clipboardSync', label: 'Clipboard Sync', icon: Clipboard },
-                        { key: 'fileTransfer', label: 'File Transfer', icon: FileUp },
-                      ] as const
-                    ).map(({ key, label, icon: Icon }) => {
-                      const active = perms[key];
-                      const isScreenOnlyLock = key === 'screenOnly';
-                      return (
-                        <button
-                          key={key}
-                          type="button"
-                          disabled={user.role !== 'editor'}
-                          onClick={() => void togglePermission(key)}
-                          className={`inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-1.5 text-xs font-bold transition ${
-                            isScreenOnlyLock
-                              ? active
-                                ? 'border-amber-400 bg-amber-100 text-amber-950'
-                                : 'border-slate-300 bg-white text-slate-600'
-                              : active && !perms.screenOnly
-                                ? 'border-emerald-300 bg-emerald-50 text-emerald-900'
-                                : 'border-slate-300 bg-slate-100 text-slate-500 line-through'
-                          } ${user.role !== 'editor' ? 'cursor-default' : 'hover:brightness-95'}`}
-                        >
-                          <Icon className="h-3.5 w-3.5" />
-                          {label}: {active ? 'ON' : 'OFF'}
-                        </button>
-                      );
-                    })}
+                    {renderPermissionPills(perms, isEditor, (key) => void togglePermission(key))}
                   </div>
                 </div>
               )}
 
-              {/* TAB 1: HOST THIS PC */}
-              {tab === 'host' && (
+              {/* TAB 1: EDITOR SHARE THIS PC */}
+              {isEditor && tab === 'host' && (
                 <div className="space-y-4">
                   <div className="grid gap-4 lg:grid-cols-12">
                     {/* Arm Workstation Card */}
-                    <div className="rounded-2xl border border-slate-200 bg-white p-4 space-y-3 lg:col-span-7">
+                    <div className="rounded-2xl border border-slate-200 bg-white p-4 space-y-3.5 lg:col-span-7">
                       <h3 className="font-display text-sm font-extrabold text-slate-950">
-                        1. Explicit Host Opt-In (Arm This PC)
+                        1. Share This PC &amp; Choose What Viewer Can Access
                       </h3>
                       <p className="text-xs leading-relaxed text-slate-600">
-                        Remote desktop access is <strong>completely disabled</strong> unless you
-                        click <strong>Start Sharing This PC</strong> here and pick a screen/window.
-                        Closing this tab or clicking Terminate immediately kills access.
+                        Viewer (TOM) cannot see or control anything until you click{' '}
+                        <strong>Share This PC</strong> below and pick what screen, window, or tab to
+                        share. Choose allowed controls below:
                       </p>
+
+                      {!(activeMode === 'host' && activeSession) && (
+                        <div className="rounded-xl border border-slate-200 bg-slate-50 p-3 space-y-2">
+                          <div className="text-[11px] font-extrabold uppercase tracking-wide text-slate-600">
+                            Viewer Permissions (Pre-Share Settings)
+                          </div>
+                          {renderPermissionPills(presetPerms, true, (key) =>
+                            setPresetPerms((prev) => ({ ...prev, [key]: !prev[key] }))
+                          )}
+                        </div>
+                      )}
 
                       {activeMode === 'host' && activeSession ? (
                         <div className="space-y-3">
@@ -1040,7 +1061,7 @@ export function RemoteControlModal({ open, user, onClose }: RemoteControlModalPr
                           className="inline-flex items-center gap-2 rounded-xl bg-blue-600 px-4 py-2.5 text-sm font-bold text-white shadow-sm transition hover:bg-blue-700"
                         >
                           <Monitor className="h-4 w-4" />
-                          Start Sharing This PC (Arm Remote Session)
+                          Share This PC
                         </button>
                       )}
                     </div>
@@ -1106,8 +1127,8 @@ export function RemoteControlModal({ open, user, onClose }: RemoteControlModalPr
                 </div>
               )}
 
-              {/* TAB 2: CONNECT TO HOST PC */}
-              {tab === 'connect' && (
+              {/* TAB 2: VIEWER ACCESS REMOTE DESKTOP */}
+              {!isEditor && tab === 'connect' && (
                 <div className="space-y-4">
                   {activeMode === 'controller' && activeSession ? (
                     <div className="space-y-3">
@@ -1281,8 +1302,9 @@ export function RemoteControlModal({ open, user, onClose }: RemoteControlModalPr
                         </h3>
                         {sessions.length === 0 ? (
                           <div className="rounded-2xl border border-dashed border-slate-300 py-10 text-center text-xs text-slate-500">
-                            No PC is currently sharing. Start sharing on your host workstation in
-                            the <strong>Host This PC</strong> tab first.
+                            No PC is currently shared. Ask the Editor (JERRY) to click{' '}
+                            <strong>Share This PC</strong> on the Editor page first, then click{' '}
+                            <strong>Refresh</strong>.
                           </div>
                         ) : (
                           <div className="space-y-2">
@@ -1325,8 +1347,8 @@ export function RemoteControlModal({ open, user, onClose }: RemoteControlModalPr
                 </div>
               )}
 
-              {/* TAB 3: AUDIT LOG */}
-              {tab === 'audit' && (
+              {/* TAB 3: AUDIT LOG (Editor Only) */}
+              {isEditor && tab === 'audit' && (
                 <div className="overflow-x-auto rounded-2xl border border-slate-200">
                   <table className="w-full text-left text-xs">
                     <thead className="bg-slate-50 text-[11px] font-extrabold uppercase text-slate-600">

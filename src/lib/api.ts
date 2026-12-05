@@ -244,10 +244,10 @@ export const api = {
       '/api/remote/sessions'
     ),
 
-  createRemoteSession: (offerSdp?: string) =>
+  createRemoteSession: (offerSdp?: string, permissions?: Partial<RemotePermissions>) =>
     requestJson<{ session: RemoteSession }>('/api/remote/sessions', {
       method: 'POST',
-      body: JSON.stringify({ offerSdp }),
+      body: JSON.stringify({ offerSdp, permissions }),
     }),
 
   getRemoteSession: (idOrCode: string) =>

@@ -311,7 +311,9 @@ export function WorkspacePage() {
               className="inline-flex items-center gap-1.5 rounded-xl border border-indigo-300 bg-indigo-50 px-3 py-2 text-xs font-bold text-indigo-800 transition hover:bg-indigo-100 sm:text-sm"
             >
               <Monitor className="h-4 w-4" />
-              <span className="hidden sm:inline">Remote Control</span>
+              <span className="hidden sm:inline">
+                {user.role === 'editor' ? 'Share This PC' : 'Remote Desktop'}
+              </span>
             </button>
 
             <button
