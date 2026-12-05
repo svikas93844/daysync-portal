@@ -89,7 +89,7 @@ export function PresentationDetail({
   return (
     <div className="space-y-5">
       {/* Selected Date Header Card */}
-      <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-slate-300 bg-white px-5 py-4 shadow-sm">
+      <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-white/40 bg-white/95 px-5 py-4 shadow-xl backdrop-blur-md">
         <div>
           <div className="flex items-center gap-2">
             <h2 className="font-display text-xl font-extrabold text-slate-950">
@@ -122,7 +122,7 @@ export function PresentationDetail({
 
       {/* Empty Date State */}
       {!active ? (
-        <div className="flex flex-col items-center justify-center rounded-2xl border-2 border-dashed border-slate-300 bg-white px-6 py-16 text-center">
+        <div className="flex flex-col items-center justify-center rounded-2xl border-2 border-dashed border-slate-300 bg-white/95 px-6 py-16 text-center shadow-xl backdrop-blur-md">
           <div className="flex h-14 w-14 items-center justify-center rounded-2xl bg-slate-100 text-slate-500">
             <PresentationIcon className="h-7 w-7" />
           </div>
@@ -175,7 +175,7 @@ export function PresentationDetail({
           )}
 
           {/* Active Topic Metadata & Embedded Slide Viewer */}
-          <div className="overflow-hidden rounded-2xl border border-slate-300 bg-white shadow-sm">
+          <div className="overflow-hidden rounded-2xl border border-white/40 bg-white/95 shadow-2xl backdrop-blur-md">
             <div className="border-b border-slate-200 bg-slate-50/70 px-5 py-4">
               <div className="flex flex-wrap items-start justify-between gap-3">
                 <div className="min-w-0 flex-1">
@@ -265,7 +265,7 @@ export function PresentationDetail({
 
             {/* Embedded Slide Viewer */}
             <div ref={viewerRef} className="relative bg-slate-950">
-              <div className="aspect-video w-full">
+              <div className="aspect-video w-full min-h-[400px] lg:min-h-[520px]">
                 <iframe
                   key={active.driveEmbedUrl}
                   src={active.driveEmbedUrl}
@@ -282,7 +282,7 @@ export function PresentationDetail({
           {/* Speaker Notes + Related Topic & Resource Links */}
           <div className="grid gap-5 lg:grid-cols-12">
             {/* Speaker Notes */}
-            <section className="rounded-2xl border border-slate-300 bg-white p-5 shadow-sm lg:col-span-7">
+            <section className="rounded-2xl border border-white/40 bg-white/95 p-5 shadow-xl backdrop-blur-md lg:col-span-7">
               <div className="mb-3 flex items-center justify-between border-b border-slate-200 pb-2.5">
                 <div className="flex items-center gap-2">
                   <StickyNote className="h-5 w-5 text-amber-600" />
@@ -322,7 +322,7 @@ export function PresentationDetail({
             </section>
 
             {/* Related Topics & Reference Links */}
-            <section className="rounded-2xl border border-slate-300 bg-white p-5 shadow-sm lg:col-span-5">
+            <section className="rounded-2xl border border-white/40 bg-white/95 p-5 shadow-xl backdrop-blur-md lg:col-span-5">
               <div className="mb-3 flex items-center gap-2 border-b border-slate-200 pb-2.5">
                 <Link2 className="h-5 w-5 text-blue-600" />
                 <h4 className="font-display text-base font-extrabold text-slate-950">

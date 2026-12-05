@@ -65,7 +65,7 @@ export function MonthlyCalendar({
   return (
     <section
       aria-label="Presentation Monthly Calendar"
-      className="rounded-2xl border border-slate-300 bg-white p-4 shadow-sm sm:p-5"
+      className="rounded-2xl border border-white/40 bg-white/95 p-4 shadow-xl backdrop-blur-md sm:p-5"
     >
       {/* Calendar Header */}
       <div className="mb-4 flex flex-wrap items-center justify-between gap-2">

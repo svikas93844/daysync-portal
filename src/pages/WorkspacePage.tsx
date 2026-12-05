@@ -1,10 +1,12 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import {
-  CalendarCheck2,
   Eye,
+  Film,
   HardDrive,
   LogOut,
   Monitor,
+  PanelLeftClose,
+  PanelLeftOpen,
   Pencil,
   Plus,
   Search,
@@ -18,6 +20,11 @@ import { PresentationDetail } from '../components/PresentationDetail';
 import { PresentationEditorModal } from '../components/PresentationEditorModal';
 import { RemoteControlModal } from '../components/RemoteControlModal';
 import { SecuritySettingsModal } from '../components/SecuritySettingsModal';
+import {
+  JerryMascotBadge,
+  TomJerryCinemaBackdrop,
+  TomMascotBadge,
+} from '../components/TomJerryCinemaBackdrop';
 import { useAuth } from '../context/AuthContext';
 import { api } from '../lib/api';
 
@@ -50,6 +57,8 @@ export function WorkspacePage() {
   const [securityOpen, setSecurityOpen] = useState(false);
   const [remoteOpen, setRemoteOpen] = useState(false);
   const [driveOpen, setDriveOpen] = useState(false);
+  const [cinemaEnabled, setCinemaEnabled] = useState(true);
+  const [sidebarOpen, setSidebarOpen] = useState(true);
   const [driveConnected, setDriveConnected] = useState(false);
   const [driveBanner, setDriveBanner] = useState('');
   const [storageMode, setStorageMode] = useState<'google_drive' | 'd1_fallback' | null>(null);
@@ -177,62 +186,67 @@ export function WorkspacePage() {
   if (!user) return null;
 
   return (
-    <div className="min-h-screen bg-slate-100 text-slate-950">
-      {/* High-Contrast Projector-Ready Top Header */}
-      <header className="sticky top-0 z-30 border-b border-slate-300 bg-white/95 backdrop-blur-md">
-        <div className="mx-auto flex max-w-[1480px] flex-wrap items-center justify-between gap-3 px-4 py-3 sm:px-6">
-          {/* Brand */}
+    <div className="relative min-h-screen overflow-x-hidden text-slate-950">
+      {/* Live Animated Tom & Jerry Original Cinema Video Background */}
+      <TomJerryCinemaBackdrop role={user.role} enabled={cinemaEnabled} />
+
+      {/* Theatrical Frosted-Glass Tom & Jerry Header */}
+      <header className="sticky top-0 z-30 border-b border-white/15 bg-slate-950/85 text-white backdrop-blur-xl shadow-lg">
+        <div className="mx-auto flex max-w-[1800px] flex-wrap items-center justify-between gap-3 px-4 py-3 sm:px-6 lg:px-8">
+          {/* Brand + Mascot Avatar */}
           <div className="flex items-center gap-3">
-            <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-slate-950 text-white shadow-sm">
-              <CalendarCheck2 className="h-5 w-5" />
-            </div>
+            {user.role === 'editor' ? (
+              <JerryMascotBadge className="h-10 w-10 shrink-0 rounded-xl shadow-md ring-2 ring-amber-400/50" />
+            ) : (
+              <TomMascotBadge className="h-10 w-10 shrink-0 rounded-xl shadow-md ring-2 ring-sky-400/50" />
+            )}
             <div>
               <div className="flex items-center gap-2">
-                <span className="font-display text-lg font-extrabold tracking-tight text-slate-950">
+                <span className="font-display text-lg font-extrabold tracking-tight text-white">
                   DaySync
                 </span>
                 <span
                   className={`inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 text-[11px] font-bold uppercase tracking-wide ${
                     user.role === 'editor'
-                      ? 'bg-blue-100 text-blue-800 border border-blue-200'
-                      : 'bg-emerald-100 text-emerald-800 border border-emerald-200'
+                      ? 'bg-amber-400/20 text-amber-200 border border-amber-400/40'
+                      : 'bg-sky-400/20 text-sky-200 border border-sky-400/40'
                   }`}
                 >
                   {user.role === 'editor' ? (
                     <>
                       <Pencil className="h-3 w-3" />
-                      {user.username} · Editor
+                      {user.username} · Studio Editor
                     </>
                   ) : (
                     <>
                       <Eye className="h-3 w-3" />
-                      {user.username} · Viewer (Read-Only)
+                      {user.username} · Theater Viewer
                     </>
                   )}
                 </span>
               </div>
-              <p className="text-xs font-medium text-slate-600">
-                Date-Centric Presentation &amp; Knowledge Portal
+              <p className="text-xs font-medium text-slate-400">
+                Tom &amp; Jerry Cartoon Studio · Widescreen Portal
               </p>
             </div>
           </div>
 
           {/* Search Bar */}
           <div className="relative w-full max-w-sm order-3 lg:order-2">
-            <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-500" />
+            <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
             <input
               type="text"
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
               placeholder="Search topics, tags, notes, or YYYY-MM-DD..."
-              className="w-full rounded-xl border border-slate-300 bg-slate-50 py-2 pl-9 pr-8 text-sm font-medium text-slate-950 placeholder-slate-500 outline-none transition focus:border-blue-600 focus:bg-white focus:ring-2 focus:ring-blue-600/20"
+              className="w-full rounded-xl border border-white/15 bg-slate-900/90 py-2 pl-9 pr-8 text-sm font-medium text-white placeholder-slate-400 outline-none transition focus:border-amber-400 focus:bg-slate-900 focus:ring-2 focus:ring-amber-400/25"
             />
             {searchQuery && (
               <button
                 type="button"
                 onClick={() => setSearchQuery('')}
                 aria-label="Clear search"
-                className="absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-500 hover:text-slate-900"
+                className="absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-white"
               >
                 <X className="h-4 w-4" />
               </button>
@@ -272,7 +286,39 @@ export function WorkspacePage() {
           </div>
 
           {/* Right Actions */}
-          <div className="flex items-center gap-2 order-2 lg:order-3">
+          <div className="flex flex-wrap items-center gap-2 order-2 lg:order-3">
+            <button
+              type="button"
+              onClick={() => setSidebarOpen((v) => !v)}
+              title={sidebarOpen ? 'Expand presentation stage to full width' : 'Show Calendar sidebar'}
+              className="inline-flex items-center gap-1.5 rounded-xl border border-white/15 bg-slate-900/90 px-3 py-2 text-xs font-bold text-slate-200 transition hover:bg-slate-800 hover:text-white"
+            >
+              {sidebarOpen ? (
+                <PanelLeftClose className="h-4 w-4" />
+              ) : (
+                <PanelLeftOpen className="h-4 w-4" />
+              )}
+              <span className="hidden xl:inline">
+                {sidebarOpen ? 'Wide Stage' : 'Calendar'}
+              </span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => setCinemaEnabled((v) => !v)}
+              title="Toggle animated Tom & Jerry studio video background"
+              className={`inline-flex items-center gap-1.5 rounded-xl border px-3 py-2 text-xs font-bold transition ${
+                cinemaEnabled
+                  ? 'border-amber-400/40 bg-amber-400/15 text-amber-200 hover:bg-amber-400/25'
+                  : 'border-white/15 bg-slate-900/90 text-slate-300 hover:bg-slate-800'
+              }`}
+            >
+              <Film className="h-4 w-4" />
+              <span className="hidden xl:inline">
+                {cinemaEnabled ? 'Cinema Video' : 'Calm Mode'}
+              </span>
+            </button>
+
             {user.role === 'editor' && (
               <>
                 <button
@@ -280,8 +326,8 @@ export function WorkspacePage() {
                   onClick={() => setDriveOpen(true)}
                   className={`inline-flex items-center gap-1.5 rounded-xl border px-3 py-2 text-xs font-bold transition sm:text-sm ${
                     driveConnected
-                      ? 'border-emerald-300 bg-emerald-50 text-emerald-800 hover:bg-emerald-100'
-                      : 'border-slate-300 bg-white text-slate-800 hover:bg-slate-100'
+                      ? 'border-emerald-400/40 bg-emerald-500/20 text-emerald-200 hover:bg-emerald-500/30'
+                      : 'border-white/15 bg-slate-900/90 text-slate-200 hover:bg-slate-800'
                   }`}
                 >
                   <HardDrive className="h-4 w-4" />
@@ -297,7 +343,7 @@ export function WorkspacePage() {
                     setEditorDate(selectedDate);
                     setEditorOpen(true);
                   }}
-                  className="inline-flex items-center gap-1.5 rounded-xl bg-blue-600 px-3.5 py-2 text-xs font-bold text-white shadow-sm transition hover:bg-blue-700 sm:text-sm"
+                  className="inline-flex items-center gap-1.5 rounded-xl bg-amber-400 px-3.5 py-2 text-xs font-extrabold text-slate-950 shadow-sm transition hover:bg-amber-300 sm:text-sm"
                 >
                   <Plus className="h-4 w-4" />
                   New Presentation
@@ -308,7 +354,11 @@ export function WorkspacePage() {
             <button
               type="button"
               onClick={() => setRemoteOpen(true)}
-              className="inline-flex items-center gap-1.5 rounded-xl border border-indigo-300 bg-indigo-50 px-3 py-2 text-xs font-bold text-indigo-800 transition hover:bg-indigo-100 sm:text-sm"
+              className={`inline-flex items-center gap-1.5 rounded-xl border px-3 py-2 text-xs font-bold transition sm:text-sm ${
+                user.role === 'editor'
+                  ? 'border-indigo-400/40 bg-indigo-500/25 text-indigo-100 hover:bg-indigo-500/35'
+                  : 'border-sky-400/40 bg-sky-500/25 text-sky-100 hover:bg-sky-500/35'
+              }`}
             >
               <Monitor className="h-4 w-4" />
               <span className="hidden sm:inline">
@@ -319,16 +369,16 @@ export function WorkspacePage() {
             <button
               type="button"
               onClick={() => setSecurityOpen(true)}
-              className="inline-flex items-center gap-1.5 rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs font-bold text-slate-800 transition hover:bg-slate-100 sm:text-sm"
+              className="inline-flex items-center gap-1.5 rounded-xl border border-white/15 bg-slate-900/90 px-3 py-2 text-xs font-bold text-slate-200 transition hover:bg-slate-800 sm:text-sm"
             >
               <Settings className="h-4 w-4" />
-              <span className="hidden sm:inline">Passwords &amp; 2FA</span>
+              <span className="hidden sm:inline">2FA</span>
             </button>
 
             <button
               type="button"
               onClick={() => void logout()}
-              className="inline-flex items-center gap-1.5 rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs font-bold text-slate-800 transition hover:border-rose-300 hover:bg-rose-50 hover:text-rose-700 sm:text-sm"
+              className="inline-flex items-center gap-1.5 rounded-xl border border-white/15 bg-slate-900/90 px-3 py-2 text-xs font-bold text-slate-200 transition hover:border-rose-400/50 hover:bg-rose-500/20 hover:text-rose-200 sm:text-sm"
             >
               <LogOut className="h-4 w-4" />
               <span className="hidden sm:inline">Sign Out</span>
@@ -337,8 +387,8 @@ export function WorkspacePage() {
         </div>
       </header>
 
-      {/* Main Content Grid */}
-      <main className="mx-auto max-w-[1480px] px-4 py-6 sm:px-6">
+      {/* Widescreen Content Grid */}
+      <main className="relative z-10 mx-auto max-w-[1800px] px-3 py-5 sm:px-6 lg:px-8">
         {driveBanner && (
           <div className="mb-5 flex items-center justify-between rounded-xl border border-emerald-300 bg-emerald-50 px-4 py-3 text-sm font-semibold text-emerald-900">
             <span>{driveBanner}</span>
@@ -357,21 +407,22 @@ export function WorkspacePage() {
           </div>
         )}
 
-        <div className="grid gap-6 xl:grid-cols-12">
-          {/* Left Column: Monthly Calendar + Quick Stats */}
-          <div className="space-y-5 xl:col-span-4">
-            <MonthlyCalendar
-              currentMonth={currentMonth}
-              selectedDate={selectedDate}
-              todayStr={todayStr}
-              presentationsByDate={presentationsByDate}
-              onMonthChange={setCurrentMonth}
-              onSelectDate={setSelectedDate}
-              onJumpToday={handleJumpToday}
-            />
+        <div className="grid gap-6 lg:grid-cols-12">
+          {/* Left Column: Monthly Calendar + Quick Stats (Collapsible for Full-Width Stage) */}
+          {sidebarOpen && (
+            <div className="space-y-5 lg:col-span-4 xl:col-span-3">
+              <MonthlyCalendar
+                currentMonth={currentMonth}
+                selectedDate={selectedDate}
+                todayStr={todayStr}
+                presentationsByDate={presentationsByDate}
+                onMonthChange={setCurrentMonth}
+                onSelectDate={setSelectedDate}
+                onJumpToday={handleJumpToday}
+              />
 
-            {/* Upcoming / Populated Dates Quick List */}
-            <section className="rounded-2xl border border-slate-300 bg-white p-4 shadow-sm">
+              {/* Upcoming / Populated Dates Quick List */}
+              <section className="rounded-2xl border border-white/40 bg-white/95 p-4 shadow-xl backdrop-blur-md">
               <div className="mb-3 flex items-center justify-between gap-2">
                 <h3 className="font-display text-sm font-extrabold uppercase tracking-wide text-slate-900">
                   Logged Sessions ({presentations.length})
@@ -421,10 +472,11 @@ export function WorkspacePage() {
                 </div>
               )}
             </section>
-          </div>
+            </div>
+          )}
 
-          {/* Right Column: Selected Date Workspace */}
-          <div className="xl:col-span-8">
+          {/* Right Column: Expanded Selected Date Stage */}
+          <div className={sidebarOpen ? 'lg:col-span-8 xl:col-span-9' : 'lg:col-span-12'}>
             <PresentationDetail
               selectedDate={selectedDate}
               todayStr={todayStr}
