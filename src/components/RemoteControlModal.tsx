@@ -88,6 +88,8 @@ export function RemoteControlModal({ open, user, onClose }: RemoteControlModalPr
   const [activeSession, setActiveSession] = useState<RemoteSession | null>(null);
   const [joinCodeInput, setJoinCodeInput] = useState('');
   const [rtcState, setRtcState] = useState<string>('disconnected');
+  const [transportMode, setTransportMode] = useState<'webrtc' | 'relay'>('webrtc');
+  const [relayFrameUrl, setRelayFrameUrl] = useState<string | null>(null);
   const [remoteCursor, setRemoteCursor] = useState<{ x: number; y: number } | null>(null);
   const [clipboardText, setClipboardText] = useState('');
   const [receivedFiles, setReceivedFiles] = useState<Array<{ name: string; url: string }>>([]);
@@ -100,10 +102,27 @@ export function RemoteControlModal({ open, user, onClose }: RemoteControlModalPr
   const remoteVideoRef = useRef<HTMLVideoElement | null>(null);
   const remoteStageRef = useRef<HTMLDivElement | null>(null);
   const pollTimerRef = useRef<number | null>(null);
+  const relayTimerRef = useRef<number | null>(null);
+  const relayWatchdogRef = useRef<number | null>(null);
+  const relayCanvasRef = useRef<HTMLCanvasElement | null>(null);
+  const relayOutQueueRef = useRef<Array<Record<string, unknown>>>([]);
+  const relayLastSeqRef = useRef(0);
+  const relayLastEvIdRef = useRef(0);
+  const hostRelayActiveRef = useRef(false);
+  const transportModeRef = useRef<'webrtc' | 'relay'>('webrtc');
+  const rtcStateRef = useRef('disconnected');
   const appliedAnswerSdpRef = useRef<string | null>(null);
   const appliedIceCountRef = useRef(0);
   const activePermissionsRef = useRef<RemotePermissions>(DEFAULT_PERMS);
   const lastMouseSentRef = useRef(0);
+
+  useEffect(() => {
+    rtcStateRef.current = rtcState;
+  }, [rtcState]);
+
+  useEffect(() => {
+    transportModeRef.current = transportMode;
+  }, [transportMode]);
 
   useEffect(() => {
     companionConnectedRef.current = companionConnected;
@@ -147,6 +166,14 @@ export function RemoteControlModal({ open, user, onClose }: RemoteControlModalPr
       window.clearInterval(pollTimerRef.current);
       pollTimerRef.current = null;
     }
+    if (relayTimerRef.current) {
+      window.clearInterval(relayTimerRef.current);
+      relayTimerRef.current = null;
+    }
+    if (relayWatchdogRef.current) {
+      window.clearTimeout(relayWatchdogRef.current);
+      relayWatchdogRef.current = null;
+    }
     if (dcRef.current) {
       try {
         dcRef.current.close();
@@ -172,9 +199,15 @@ export function RemoteControlModal({ open, user, onClose }: RemoteControlModalPr
     if (remoteVideoRef.current) {
       remoteVideoRef.current.srcObject = null;
     }
+    relayOutQueueRef.current = [];
+    relayLastSeqRef.current = 0;
+    relayLastEvIdRef.current = 0;
+    hostRelayActiveRef.current = false;
     appliedAnswerSdpRef.current = null;
     appliedIceCountRef.current = 0;
     setHostCompanionLinked(false);
+    setTransportMode('webrtc');
+    setRelayFrameUrl(null);
     setRtcState('disconnected');
     setActiveMode('idle');
     setRemoteCursor(null);
@@ -335,15 +368,38 @@ export function RemoteControlModal({ open, user, onClose }: RemoteControlModalPr
     return false;
   };
 
-  // Handle incoming control events on Host side (enforcing Editor Governance!)
-  const handleHostDataChannelMessage = async (raw: string) => {
-    let msg: Record<string, unknown>;
-    try {
-      msg = JSON.parse(raw) as Record<string, unknown>;
-    } catch {
-      return;
+  const sendHostToController = (payload: Record<string, unknown>) => {
+    if (dcRef.current?.readyState === 'open') {
+      dcRef.current.send(JSON.stringify(payload));
+    } else {
+      relayOutQueueRef.current.push(payload);
     }
+  };
 
+  // Capture compressed JPEG frame from shared screen video when HTTPS Cloud Relay is active
+  const captureHostRelayFrame = (): string | null => {
+    const vid = hostVideoRef.current;
+    if (!vid || vid.videoWidth === 0 || vid.videoHeight === 0) return null;
+    if (!relayCanvasRef.current) {
+      relayCanvasRef.current = document.createElement('canvas');
+    }
+    const maxW = 1120;
+    const scale = Math.min(1, maxW / vid.videoWidth);
+    const w = Math.max(320, Math.round(vid.videoWidth * scale));
+    const h = Math.max(180, Math.round(vid.videoHeight * scale));
+    const canvas = relayCanvasRef.current;
+    if (canvas.width !== w || canvas.height !== h) {
+      canvas.width = w;
+      canvas.height = h;
+    }
+    const ctx = canvas.getContext('2d');
+    if (!ctx) return null;
+    ctx.drawImage(vid, 0, 0, w, h);
+    return canvas.toDataURL('image/jpeg', 0.56);
+  };
+
+  // Handle incoming control events on Host side (used by BOTH WebRTC DataChannel & HTTPS Relay)
+  const handleHostControlObject = async (msg: Record<string, unknown>) => {
     const perms = activePermissionsRef.current;
     const type = String(msg.type || '');
 
@@ -386,7 +442,7 @@ export function RemoteControlModal({ open, user, onClose }: RemoteControlModalPr
       if (!forwardToCompanion({ type: 'clipboard_get' })) {
         try {
           const text = await navigator.clipboard.readText();
-          dcRef.current?.send(JSON.stringify({ type: 'clipboard_value', text }));
+          sendHostToController({ type: 'clipboard_value', text });
         } catch {}
       }
       return;
@@ -405,9 +461,19 @@ export function RemoteControlModal({ open, user, onClose }: RemoteControlModalPr
         const blob = new Blob([bytes]);
         const url = URL.createObjectURL(blob);
         setReceivedFiles((prev) => [{ name: String(msg.name), url }, ...prev]);
-        setHubNotice(`Received file "${msg.name}" over WebRTC DataChannel.`);
+        setHubNotice(`Received file "${msg.name}" over Remote Control.`);
       }
     }
+  };
+
+  const handleHostDataChannelMessage = async (raw: string) => {
+    let msg: Record<string, unknown>;
+    try {
+      msg = JSON.parse(raw) as Record<string, unknown>;
+    } catch {
+      return;
+    }
+    await handleHostControlObject(msg);
   };
 
   // Start Host Mode on THIS PC
@@ -526,7 +592,39 @@ export function RemoteControlModal({ open, user, onClose }: RemoteControlModalPr
         };
       }
 
-      // Poll for Controller SDP Answer, ICE candidates, and Governance Permission updates
+      // Poll for Controller SDP Answer, ICE candidates, Governance updates, & Relay fallback check
+      let hostRelayBusy = false;
+      const startHostRelayPump = (sessId: string) => {
+        if (relayTimerRef.current) return;
+        hostRelayActiveRef.current = true;
+        setTransportMode('relay');
+        setRtcState('relay');
+        setHubNotice('Switched to HTTPS Cloud Relay automatically (peer network blocked direct P2P).');
+        relayTimerRef.current = window.setInterval(async () => {
+          if (hostRelayBusy) return;
+          hostRelayBusy = true;
+          try {
+            const frameData = captureHostRelayFrame();
+            const outBatch = relayOutQueueRef.current.splice(0, relayOutQueueRef.current.length);
+            const relayRes = await api.relayRemoteSession(sessId, {
+              peerSide: 'host',
+              frameData,
+              companionLinked: companionConnectedRef.current,
+              afterEventId: relayLastEvIdRef.current,
+              outgoingEvents: outBatch,
+            });
+            relayLastEvIdRef.current = relayRes.lastEventId;
+            for (const ev of relayRes.events) {
+              await handleHostControlObject(ev.payload);
+            }
+          } catch {
+            // Stop cleanly on next poll if terminated
+          } finally {
+            hostRelayBusy = false;
+          }
+        }, 450);
+      };
+
       pollTimerRef.current = window.setInterval(async () => {
         try {
           const { session: latest } = await api.getRemoteSession(session.id);
@@ -552,8 +650,24 @@ export function RemoteControlModal({ open, user, onClose }: RemoteControlModalPr
               await pc.addIceCandidate(cand).catch(() => {});
             }
           }
+
+          // Check if Viewer requested Cloud Relay fallback (e.g. mobile hotspot/CGNAT)
+          if (!hostRelayActiveRef.current) {
+            const relayCheck = await api.relayRemoteSession(session.id, {
+              peerSide: 'host',
+              companionLinked: companionConnectedRef.current,
+              afterEventId: relayLastEvIdRef.current,
+            });
+            relayLastEvIdRef.current = relayCheck.lastEventId;
+            for (const ev of relayCheck.events) {
+              await handleHostControlObject(ev.payload);
+            }
+            if (relayCheck.relayRequested) {
+              startHostRelayPump(session.id);
+            }
+          }
         } catch {}
-      }, 750);
+      }, 850);
 
       void loadHubData();
     } catch (err) {
@@ -563,6 +677,60 @@ export function RemoteControlModal({ open, user, onClose }: RemoteControlModalPr
       );
     }
   };
+
+  // Activate HTTPS Cloud Relay fallback on Controller if WebRTC P2P is blocked by NAT/Hotspot
+  const activateControllerRelay = useCallback(
+    async (sessionId: string) => {
+      if (relayTimerRef.current) return;
+      if (relayWatchdogRef.current) {
+        window.clearTimeout(relayWatchdogRef.current);
+        relayWatchdogRef.current = null;
+      }
+      setHubError('');
+      setTransportMode('relay');
+      setRtcState('relay');
+      setHubNotice('Direct WebRTC blocked by network — connected via HTTPS Cloud Relay!');
+
+      let busy = false;
+      const tick = async () => {
+        if (busy) return;
+        busy = true;
+        try {
+          const outBatch = relayOutQueueRef.current.splice(0, relayOutQueueRef.current.length);
+          const relayRes = await api.relayRemoteSession(sessionId, {
+            peerSide: 'controller',
+            requestRelay: true,
+            afterFrameSeq: relayLastSeqRef.current,
+            afterEventId: relayLastEvIdRef.current,
+            outgoingEvents: outBatch,
+          });
+          setActiveSession(relayRes.session);
+          setHostCompanionLinked(relayRes.companionLinked);
+          if (relayRes.frameSeq > relayLastSeqRef.current && relayRes.frameData) {
+            relayLastSeqRef.current = relayRes.frameSeq;
+            setRelayFrameUrl(relayRes.frameData);
+          }
+          relayLastEvIdRef.current = relayRes.lastEventId;
+          for (const ev of relayRes.events) {
+            if (ev.payload.type === 'clipboard_value' && typeof ev.payload.text === 'string') {
+              setClipboardText(ev.payload.text);
+              setHubNotice('Pulled clipboard text from Host workstation.');
+            }
+          }
+        } catch {
+          cleanupWebRtc();
+          setHubNotice('Session ended or disconnected.');
+          void loadHubData();
+        } finally {
+          busy = false;
+        }
+      };
+
+      void tick();
+      relayTimerRef.current = window.setInterval(() => void tick(), 400);
+    },
+    [cleanupWebRtc, loadHubData]
+  );
 
   // Join an Armed Host Session as Controller
   const joinRemoteSession = async (idOrCode: string) => {
@@ -627,12 +795,13 @@ export function RemoteControlModal({ open, user, onClose }: RemoteControlModalPr
         const state = pc.connectionState;
         const ice = pc.iceConnectionState;
         if (state === 'connected' || ice === 'connected' || ice === 'completed') {
+          if (relayWatchdogRef.current) {
+            window.clearTimeout(relayWatchdogRef.current);
+            relayWatchdogRef.current = null;
+          }
           setRtcState('connected');
         } else if (state === 'failed' || ice === 'failed') {
-          setRtcState('failed');
-          setHubError(
-            'WebRTC connection failed (firewall/symmetric NAT blocked P2P). Try same Wi-Fi or configure TURN_URL in Cloudflare.'
-          );
+          void activateControllerRelay(session.id);
         } else {
           setRtcState(state === 'new' ? 'connecting' : state);
         }
@@ -693,6 +862,13 @@ export function RemoteControlModal({ open, user, onClose }: RemoteControlModalPr
       setActiveMode('controller');
       setTab('connect');
       setRtcState('connecting');
+
+      // Watchdog: if direct WebRTC doesn't connect within 4.5s (e.g. mobile hotspot/CGNAT), auto-switch to Cloud Relay
+      relayWatchdogRef.current = window.setTimeout(() => {
+        if (rtcStateRef.current !== 'connected' && transportModeRef.current !== 'relay') {
+          void activateControllerRelay(session.id);
+        }
+      }, 4500);
 
       for (const cand of updatedRes.session.hostIce) {
         await pc.addIceCandidate(cand).catch(() => {});
@@ -797,20 +973,42 @@ export function RemoteControlModal({ open, user, onClose }: RemoteControlModalPr
   const sendControlEvent = (payload: Record<string, unknown>) => {
     if (dcRef.current && dcRef.current.readyState === 'open') {
       dcRef.current.send(JSON.stringify(payload));
+      return;
+    }
+    if (transportModeRef.current === 'relay' && activeSession) {
+      relayOutQueueRef.current.push(payload);
+      // Immediately flush discrete clicks/keys instead of waiting for next interval
+      if (payload.type !== 'mouse_move') {
+        const batch = relayOutQueueRef.current.splice(0, relayOutQueueRef.current.length);
+        void api
+          .relayRemoteSession(activeSession.id, {
+            peerSide: 'controller',
+            requestRelay: true,
+            afterFrameSeq: relayLastSeqRef.current,
+            afterEventId: relayLastEvIdRef.current,
+            outgoingEvents: batch,
+          })
+          .catch(() => {});
+      }
     }
   };
 
-  const getNormalizedCoords = (e: React.MouseEvent<HTMLVideoElement>) => {
-    const video = e.currentTarget;
-    const rect = video.getBoundingClientRect();
+  const getNormalizedCoords = (e: React.MouseEvent<HTMLVideoElement | HTMLImageElement>) => {
+    const el = e.currentTarget;
+    const rect = el.getBoundingClientRect();
     let contentLeft = rect.left;
     let contentTop = rect.top;
     let contentWidth = Math.max(1, rect.width);
     let contentHeight = Math.max(1, rect.height);
 
-    // Account for object-contain letterboxing when video aspect != box aspect
-    if (video.videoWidth > 0 && video.videoHeight > 0 && rect.width > 0 && rect.height > 0) {
-      const videoRatio = video.videoWidth / video.videoHeight;
+    const mediaW =
+      el instanceof HTMLVideoElement ? el.videoWidth : (el as HTMLImageElement).naturalWidth;
+    const mediaH =
+      el instanceof HTMLVideoElement ? el.videoHeight : (el as HTMLImageElement).naturalHeight;
+
+    // Account for object-contain letterboxing when media aspect != container aspect
+    if (mediaW > 0 && mediaH > 0 && rect.width > 0 && rect.height > 0) {
+      const videoRatio = mediaW / mediaH;
       const boxRatio = rect.width / rect.height;
       if (boxRatio > videoRatio) {
         contentHeight = rect.height;
@@ -827,6 +1025,51 @@ export function RemoteControlModal({ open, user, onClose }: RemoteControlModalPr
     const ny = Math.max(0, Math.min(1, (e.clientY - contentTop) / Math.max(1, contentHeight)));
     return { nx, ny };
   };
+
+  const buildRemoteSurfaceHandlers = () => ({
+    onMouseMove: (e: React.MouseEvent<HTMLVideoElement | HTMLImageElement>) => {
+      if (!interactiveAllowed || !perms.mouseControl) return;
+      const now = Date.now();
+      if (now - lastMouseSentRef.current < 45) return;
+      lastMouseSentRef.current = now;
+      const { nx, ny } = getNormalizedCoords(e);
+      sendControlEvent({ type: 'mouse_move', nx, ny });
+    },
+    onMouseDown: (e: React.MouseEvent<HTMLVideoElement | HTMLImageElement>) => {
+      remoteStageRef.current?.focus();
+      if (!interactiveAllowed || !perms.mouseControl) return;
+      const { nx, ny } = getNormalizedCoords(e);
+      sendControlEvent({
+        type: 'mouse_down',
+        nx,
+        ny,
+        button: e.button === 2 ? 2 : 0,
+      });
+    },
+    onMouseUp: (e: React.MouseEvent<HTMLVideoElement | HTMLImageElement>) => {
+      if (!interactiveAllowed || !perms.mouseControl) return;
+      const { nx, ny } = getNormalizedCoords(e);
+      sendControlEvent({
+        type: 'mouse_up',
+        nx,
+        ny,
+        button: e.button === 2 ? 2 : 0,
+      });
+    },
+    onDoubleClick: (e: React.MouseEvent<HTMLVideoElement | HTMLImageElement>) => {
+      if (!interactiveAllowed || !perms.mouseControl) return;
+      const { nx, ny } = getNormalizedCoords(e);
+      sendControlEvent({ type: 'mouse_dblclick', nx, ny });
+    },
+    onContextMenu: (e: React.MouseEvent<HTMLVideoElement | HTMLImageElement>) => {
+      if (!interactiveAllowed || !perms.mouseControl) return;
+      e.preventDefault();
+    },
+    onWheel: (e: React.WheelEvent<HTMLVideoElement | HTMLImageElement>) => {
+      if (!interactiveAllowed || !perms.mouseControl) return;
+      sendControlEvent({ type: 'mouse_wheel', deltaY: e.deltaY });
+    },
+  });
 
   const handleRemoteFileUpload = async (file: File) => {
     if (!activeSession || activeSession.permissions.screenOnly || !activeSession.permissions.fileTransfer) {
@@ -1090,13 +1333,24 @@ export function RemoteControlModal({ open, user, onClose }: RemoteControlModalPr
                       </span>
                       <span
                         className={`rounded-full px-2 py-0.5 text-[11px] font-bold uppercase ${
-                          rtcState === 'connected'
+                          rtcState === 'connected' || transportMode === 'relay'
                             ? 'bg-emerald-100 text-emerald-800'
                             : 'bg-blue-100 text-blue-800'
                         }`}
                       >
-                        WebRTC: {rtcState}
+                        {transportMode === 'relay'
+                          ? 'Cloud Relay: Connected'
+                          : `WebRTC: ${rtcState}`}
                       </span>
+                      {!isEditor && transportMode !== 'relay' && rtcState !== 'connected' && (
+                        <button
+                          type="button"
+                          onClick={() => void activateControllerRelay(activeSession.id)}
+                          className="rounded-lg border border-amber-300 bg-amber-100 px-2 py-0.5 text-[11px] font-bold text-amber-900 hover:bg-amber-200"
+                        >
+                          Switch to Cloud Relay
+                        </button>
+                      )}
                     </div>
 
                     {(user.role === 'editor' || activeMode === 'host') && (
@@ -1299,59 +1553,32 @@ export function RemoteControlModal({ open, user, onClose }: RemoteControlModalPr
                         }}
                         className="relative overflow-hidden rounded-2xl border-2 border-slate-800 bg-slate-950 outline-none focus:border-blue-500"
                       >
-                        <video
-                          ref={remoteVideoRef}
-                          autoPlay
-                          muted
-                          playsInline
-                          onMouseMove={(e) => {
-                            if (!interactiveAllowed || !perms.mouseControl) return;
-                            const now = Date.now();
-                            if (now - lastMouseSentRef.current < 40) return;
-                            lastMouseSentRef.current = now;
-                            const { nx, ny } = getNormalizedCoords(e);
-                            sendControlEvent({ type: 'mouse_move', nx, ny });
-                          }}
-                          onMouseDown={(e) => {
-                            remoteStageRef.current?.focus();
-                            if (!interactiveAllowed || !perms.mouseControl) return;
-                            const { nx, ny } = getNormalizedCoords(e);
-                            sendControlEvent({
-                              type: 'mouse_down',
-                              nx,
-                              ny,
-                              button: e.button === 2 ? 2 : 0,
-                            });
-                          }}
-                          onMouseUp={(e) => {
-                            if (!interactiveAllowed || !perms.mouseControl) return;
-                            const { nx, ny } = getNormalizedCoords(e);
-                            sendControlEvent({
-                              type: 'mouse_up',
-                              nx,
-                              ny,
-                              button: e.button === 2 ? 2 : 0,
-                            });
-                          }}
-                          onDoubleClick={(e) => {
-                            if (!interactiveAllowed || !perms.mouseControl) return;
-                            const { nx, ny } = getNormalizedCoords(e);
-                            sendControlEvent({ type: 'mouse_dblclick', nx, ny });
-                          }}
-                          onContextMenu={(e) => {
-                            if (!interactiveAllowed || !perms.mouseControl) return;
-                            e.preventDefault();
-                          }}
-                          onWheel={(e) => {
-                            if (!interactiveAllowed || !perms.mouseControl) return;
-                            sendControlEvent({ type: 'mouse_wheel', deltaY: e.deltaY });
-                          }}
-                          className={`aspect-video w-full object-contain ${
-                            interactiveAllowed && perms.mouseControl
-                              ? 'cursor-crosshair'
-                              : 'cursor-default'
-                          }`}
-                        />
+                        {transportMode === 'relay' && relayFrameUrl ? (
+                          <img
+                            src={relayFrameUrl}
+                            alt="Remote desktop stream via Cloud Relay"
+                            draggable={false}
+                            {...buildRemoteSurfaceHandlers()}
+                            className={`aspect-video w-full object-contain select-none ${
+                              interactiveAllowed && perms.mouseControl
+                                ? 'cursor-crosshair'
+                                : 'cursor-default'
+                            }`}
+                          />
+                        ) : (
+                          <video
+                            ref={remoteVideoRef}
+                            autoPlay
+                            muted
+                            playsInline
+                            {...buildRemoteSurfaceHandlers()}
+                            className={`aspect-video w-full object-contain ${
+                              interactiveAllowed && perms.mouseControl
+                                ? 'cursor-crosshair'
+                                : 'cursor-default'
+                            }`}
+                          />
+                        )}
 
                         <button
                           type="button"

@@ -7,6 +7,7 @@ import type {
   RemoteAuditLog,
   RemoteIceCandidateItem,
   RemotePermissions,
+  RemoteRelayResponse,
   RemoteSession,
   RemoteStepUpStatusResponse,
 } from '../../shared/types';
@@ -286,6 +287,26 @@ export const api = {
       `/api/remote/sessions/${encodeURIComponent(id)}/terminate`,
       {
         method: 'POST',
+      }
+    ),
+
+  relayRemoteSession: (
+    id: string,
+    payload: {
+      peerSide: 'host' | 'controller';
+      frameData?: string | null;
+      companionLinked?: boolean;
+      requestRelay?: boolean;
+      afterFrameSeq?: number;
+      afterEventId?: number;
+      outgoingEvents?: Array<Record<string, unknown>>;
+    }
+  ) =>
+    requestJson<RemoteRelayResponse>(
+      `/api/remote/sessions/${encodeURIComponent(id)}/relay`,
+      {
+        method: 'POST',
+        body: JSON.stringify(payload),
       }
     ),
 };

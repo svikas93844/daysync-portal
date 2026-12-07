@@ -3,6 +3,8 @@ import type {
   RemoteAuditLog,
   RemoteIceCandidateItem,
   RemotePermissions,
+  RemoteRelayEventItem,
+  RemoteRelayResponse,
   RemoteSession,
   RemoteSessionStatus,
   UserRole,
@@ -72,6 +74,37 @@ export async function ensureRemoteTables(db: D1Database): Promise<void> {
       await db
         .prepare(
           `CREATE INDEX IF NOT EXISTS idx_remote_audit_created ON remote_audit_logs(id DESC)`
+        )
+        .run();
+
+      await db
+        .prepare(
+          `CREATE TABLE IF NOT EXISTS remote_relay_frames (
+            session_id TEXT PRIMARY KEY,
+            frame_seq INTEGER NOT NULL DEFAULT 0,
+            frame_data TEXT,
+            companion_linked INTEGER NOT NULL DEFAULT 0,
+            relay_requested INTEGER NOT NULL DEFAULT 0,
+            updated_at TEXT NOT NULL DEFAULT (datetime('now'))
+          )`
+        )
+        .run();
+
+      await db
+        .prepare(
+          `CREATE TABLE IF NOT EXISTS remote_relay_events (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            session_id TEXT NOT NULL,
+            sender_side TEXT NOT NULL CHECK (sender_side IN ('host', 'controller')),
+            payload_json TEXT NOT NULL,
+            created_at TEXT NOT NULL DEFAULT (datetime('now'))
+          )`
+        )
+        .run();
+
+      await db
+        .prepare(
+          `CREATE INDEX IF NOT EXISTS idx_remote_relay_events_session ON remote_relay_events(session_id, id)`
         )
         .run();
     })().catch((err) => {
@@ -490,6 +523,9 @@ export async function terminateRemoteSession(
     .bind(existing.id)
     .run();
 
+  await db.prepare(`DELETE FROM remote_relay_frames WHERE session_id = ?`).bind(existing.id).run();
+  await db.prepare(`DELETE FROM remote_relay_events WHERE session_id = ?`).bind(existing.id).run();
+
   if (existing.status !== 'terminated') {
     await appendRemoteAuditLog(db, {
       sessionId: existing.id,
@@ -501,4 +537,163 @@ export async function terminateRemoteSession(
   }
 
   return getRemoteSessionByIdOrCode(db, existing.id);
+}
+
+export async function exchangeRemoteRelay(
+  db: D1Database,
+  sessionId: string,
+  user: AuthUser,
+  input: {
+    peerSide: 'host' | 'controller';
+    frameData?: string | null;
+    companionLinked?: boolean;
+    requestRelay?: boolean;
+    afterFrameSeq?: number;
+    afterEventId?: number;
+    outgoingEvents?: Array<Record<string, unknown>>;
+  }
+): Promise<RemoteRelayResponse | null> {
+  const existing = await getRemoteSessionByIdOrCode(db, sessionId);
+  if (!existing || existing.status === 'terminated') return null;
+
+  const isHost = input.peerSide === 'host';
+  const senderSide: 'host' | 'controller' = isHost ? 'host' : 'controller';
+  const targetSide: 'host' | 'controller' = isHost ? 'controller' : 'host';
+
+  // Ensure relay state row exists
+  await db
+    .prepare(
+      `INSERT OR IGNORE INTO remote_relay_frames (session_id, frame_seq, frame_data, companion_linked, relay_requested)
+       VALUES (?, 0, NULL, 0, 0)`
+    )
+    .bind(existing.id)
+    .run();
+
+  if (isHost) {
+    const cleanFrame =
+      typeof input.frameData === 'string' && input.frameData.length <= 400_000
+        ? input.frameData
+        : null;
+    const compVal = input.companionLinked ? 1 : 0;
+    if (cleanFrame) {
+      await db
+        .prepare(
+          `UPDATE remote_relay_frames
+           SET frame_seq = frame_seq + 1,
+               frame_data = ?,
+               companion_linked = ?,
+               updated_at = datetime('now')
+           WHERE session_id = ?`
+        )
+        .bind(cleanFrame, compVal, existing.id)
+        .run();
+    } else if (typeof input.companionLinked === 'boolean') {
+      await db
+        .prepare(
+          `UPDATE remote_relay_frames
+           SET companion_linked = ?,
+               updated_at = datetime('now')
+           WHERE session_id = ?`
+        )
+        .bind(compVal, existing.id)
+        .run();
+    }
+  } else {
+    // Controller checking in sets active + relayRequested when falling back from P2P
+    if (existing.status === 'waiting' || existing.controllerUsername !== user.username) {
+      await db
+        .prepare(
+          `UPDATE remote_sessions
+           SET status = 'active', controller_username = ?, controller_role = ?, updated_at = datetime('now')
+           WHERE id = ?`
+        )
+        .bind(user.username, user.role, existing.id)
+        .run();
+    }
+    if (input.requestRelay) {
+      await db
+        .prepare(
+          `UPDATE remote_relay_frames
+           SET relay_requested = 1, updated_at = datetime('now')
+           WHERE session_id = ?`
+        )
+        .bind(existing.id)
+        .run();
+    }
+  }
+
+  // Insert outgoing control/status events
+  const outgoing = Array.isArray(input.outgoingEvents) ? input.outgoingEvents.slice(0, 25) : [];
+  for (const ev of outgoing) {
+    if (ev && typeof ev === 'object') {
+      const jsonStr = JSON.stringify(ev);
+      if (jsonStr.length <= 250_000) {
+        await db
+          .prepare(
+            `INSERT INTO remote_relay_events (session_id, sender_side, payload_json)
+             VALUES (?, ?, ?)`
+          )
+          .bind(existing.id, senderSide, jsonStr)
+          .run();
+      }
+    }
+  }
+
+  // Keep relay events bounded to latest 100 rows per session
+  await db
+    .prepare(
+      `DELETE FROM remote_relay_events
+       WHERE session_id = ?
+         AND id NOT IN (
+           SELECT id FROM remote_relay_events WHERE session_id = ? ORDER BY id DESC LIMIT 100
+         )`
+    )
+    .bind(existing.id, existing.id)
+    .run();
+
+  const frameRow = await db
+    .prepare(
+      `SELECT frame_seq, frame_data, companion_linked, relay_requested
+       FROM remote_relay_frames
+       WHERE session_id = ?`
+    )
+    .bind(existing.id)
+    .first<{
+      frame_seq: number;
+      frame_data: string | null;
+      companion_linked: number;
+      relay_requested: number;
+    }>();
+
+  const afterEvId = Number.isFinite(input.afterEventId) ? Number(input.afterEventId) : 0;
+  const { results: evRows } = await db
+    .prepare(
+      `SELECT id, sender_side, payload_json
+       FROM remote_relay_events
+       WHERE session_id = ? AND sender_side = ? AND id > ?
+       ORDER BY id ASC
+       LIMIT 40`
+    )
+    .bind(existing.id, targetSide, afterEvId)
+    .all<{ id: number; sender_side: 'host' | 'controller'; payload_json: string }>();
+
+  const events: RemoteRelayEventItem[] = (evRows ?? []).map((r) => ({
+    id: r.id,
+    senderSide: r.sender_side,
+    payload: safeParseJson<Record<string, unknown>>(r.payload_json, {}),
+  }));
+
+  const afterSeq = Number.isFinite(input.afterFrameSeq) ? Number(input.afterFrameSeq) : 0;
+  const curSeq = frameRow?.frame_seq ?? 0;
+  const latestSession = (await getRemoteSessionByIdOrCode(db, existing.id)) ?? existing;
+
+  return {
+    session: latestSession,
+    frameSeq: curSeq,
+    frameData: !isHost && curSeq > afterSeq ? frameRow?.frame_data ?? null : null,
+    companionLinked: Boolean(frameRow?.companion_linked),
+    relayRequested: Boolean(frameRow?.relay_requested),
+    lastEventId: events.length > 0 ? events[events.length - 1].id : afterEvId,
+    events,
+  };
 }

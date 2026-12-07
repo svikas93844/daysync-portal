@@ -135,4 +135,21 @@ export interface RemoteStepUpStatusResponse {
   totpEnabled: boolean;
 }
 
+export interface RemoteRelayEventItem {
+  id: number;
+  senderSide: 'host' | 'controller';
+  payload: Record<string, unknown>;
+}
+
+export interface RemoteRelayResponse {
+  session: RemoteSession;
+  frameSeq: number;
+  frameData: string | null;
+  companionLinked: boolean;
+  relayRequested: boolean;
+  lastEventId: number;
+  events: RemoteRelayEventItem[];
+}
+
+
 
