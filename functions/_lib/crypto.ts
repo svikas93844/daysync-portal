@@ -53,15 +53,6 @@ export function generateNumericOtp6(): string {
   return String(buf[0] % 1_000_000).padStart(6, '0');
 }
 
-const RECOVERY_ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnpqrstuvwxyz23456789';
-
-/** Generate a readable 14-character temporary recovery password (`DS-XXXX-XXXX-XX`). */
-export function generateRecoveryPassword(): string {
-  const bytes = crypto.getRandomValues(new Uint8Array(10));
-  const pick = (i: number) => RECOVERY_ALPHABET[bytes[i] % RECOVERY_ALPHABET.length];
-  return `DS-${pick(0)}${pick(1)}${pick(2)}${pick(3)}-${pick(4)}${pick(5)}${pick(6)}${pick(7)}-${pick(8)}${pick(9)}`;
-}
-
 export { constantTimeEqual };
 
 export async function hashPassword(password: string, iterations = 100000): Promise<string> {

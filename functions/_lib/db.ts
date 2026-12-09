@@ -7,7 +7,7 @@ import type {
   UserRole,
 } from '../../shared/types';
 import { parseDriveUrl } from '../../shared/drive';
-import { generateBase32Secret, hashPassword, verifyPassword } from './crypto';
+import { generateBase32Secret, hashPassword } from './crypto';
 
 export interface DbUserRow {
   id: number;
@@ -827,102 +827,4 @@ export async function updateDriveAccessToken(
 export async function deleteDriveConnection(db: D1Database): Promise<void> {
   await ensureDatabaseBootstrapped(db);
   await db.prepare(`DELETE FROM google_drive_tokens WHERE id = 1`).run();
-}
-
-let recoveryTableReady: Promise<void> | null = null;
-
-async function ensurePasswordRecoveryTable(db: D1Database): Promise<void> {
-  await ensureDatabaseBootstrapped(db);
-  if (!recoveryTableReady) {
-    recoveryTableReady = (async () => {
-      await db
-        .prepare(
-          `CREATE TABLE IF NOT EXISTS password_recoveries (
-            id INTEGER PRIMARY KEY AUTOINCREMENT,
-            user_id INTEGER NOT NULL,
-            recovery_hash TEXT NOT NULL,
-            expires_at INTEGER NOT NULL,
-            created_at INTEGER NOT NULL,
-            used_at INTEGER,
-            FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
-          )`
-        )
-        .run();
-      await db
-        .prepare(
-          `CREATE INDEX IF NOT EXISTS idx_password_recoveries_user ON password_recoveries(user_id, created_at DESC)`
-        )
-        .run();
-    })().catch((err) => {
-      recoveryTableReady = null;
-      throw err;
-    });
-  }
-  return recoveryTableReady;
-}
-
-export async function getRecentRecoveryCreatedAt(
-  db: D1Database,
-  userId: number
-): Promise<number | null> {
-  await ensurePasswordRecoveryTable(db);
-  const row = await db
-    .prepare(
-      `SELECT created_at FROM password_recoveries WHERE user_id = ? ORDER BY id DESC LIMIT 1`
-    )
-    .bind(userId)
-    .first<{ created_at: number }>();
-  return row ? Number(row.created_at) : null;
-}
-
-export async function createPasswordRecovery(
-  db: D1Database,
-  userId: number,
-  recoveryHash: string,
-  expiresAt: number,
-  createdAt: number
-): Promise<void> {
-  await ensurePasswordRecoveryTable(db);
-  // Keep at most the most recent active recovery entry per user
-  await db
-    .prepare(`DELETE FROM password_recoveries WHERE user_id = ? AND (used_at IS NOT NULL OR expires_at < ?)`)
-    .bind(userId, createdAt)
-    .run();
-  await db
-    .prepare(
-      `INSERT INTO password_recoveries (user_id, recovery_hash, expires_at, created_at)
-       VALUES (?, ?, ?, ?)`
-    )
-    .bind(userId, recoveryHash, expiresAt, createdAt)
-    .run();
-}
-
-export async function consumeValidPasswordRecovery(
-  db: D1Database,
-  userId: number,
-  candidatePassword: string
-): Promise<boolean> {
-  await ensurePasswordRecoveryTable(db);
-  const nowSec = Math.floor(Date.now() / 1000);
-  const { results } = await db
-    .prepare(
-      `SELECT id, recovery_hash
-       FROM password_recoveries
-       WHERE user_id = ? AND used_at IS NULL AND expires_at >= ?
-       ORDER BY id DESC
-       LIMIT 3`
-    )
-    .bind(userId, nowSec)
-    .all<{ id: number; recovery_hash: string }>();
-
-  for (const row of results ?? []) {
-    if (await verifyPassword(candidatePassword, row.recovery_hash)) {
-      await db
-        .prepare(`UPDATE password_recoveries SET used_at = ? WHERE id = ?`)
-        .bind(nowSec, row.id)
-        .run();
-      return true;
-    }
-  }
-  return false;
 }

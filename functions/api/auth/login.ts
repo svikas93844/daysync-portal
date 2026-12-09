@@ -7,7 +7,7 @@ import {
   makeCookie,
 } from '../../_lib/cookies';
 import { buildOtpAuthUri, signToken, verifyPassword } from '../../_lib/crypto';
-import { consumeValidPasswordRecovery, getUserByUsername } from '../../_lib/db';
+import { getUserByUsername } from '../../_lib/db';
 import {
   errorResponse,
   getAppName,
@@ -37,10 +37,7 @@ export const onRequestPost: PagesFunction<Env> = async ({ request, env }) => {
     return errorResponse('Invalid username or password.', 401);
   }
 
-  let valid = await verifyPassword(password, user.password_hash);
-  if (!valid) {
-    valid = await consumeValidPasswordRecovery(env.DB, user.id, password);
-  }
+  const valid = await verifyPassword(password, user.password_hash);
   if (!valid) {
     return errorResponse('Invalid username or password.', 401);
   }
