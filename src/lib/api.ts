@@ -41,6 +41,15 @@ export const api = {
       body: JSON.stringify({ username, password }),
     }),
 
+  forgotPassword: (username: string) =>
+    requestJson<{ ok: boolean; username: string; toEmail: string; expiresInMinutes: number }>(
+      '/api/auth/forgot-password',
+      {
+        method: 'POST',
+        body: JSON.stringify({ username }),
+      }
+    ),
+
   verifyTotp: (code: string) =>
     requestJson<AuthStatusResponse>('/api/auth/verify-totp', {
       method: 'POST',

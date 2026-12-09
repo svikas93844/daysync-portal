@@ -19,6 +19,7 @@ import {
   decodeBase32,
   generateBase32Secret,
   generateNumericOtp6,
+  generateRecoveryPassword,
   generateTotpCode,
   hashPassword,
   sha256Hex,
@@ -266,6 +267,14 @@ describe('Remote workstation step-up & governance helpers', () => {
       fileTransfer: true,
       screenOnly: true,
     });
+  });
+
+  it('generates temporary recovery passwords that hash and verify cleanly', async () => {
+    const temp = generateRecoveryPassword();
+    expect(temp).toMatch(/^DS-[A-Za-z2-9]{4}-[A-Za-z2-9]{4}-[A-Za-z2-9]{2}$/);
+    const hash = await hashPassword(temp);
+    expect(await verifyPassword(temp, hash)).toBe(true);
+    expect(await verifyPassword(`${temp}x`, hash)).toBe(false);
   });
 });
 

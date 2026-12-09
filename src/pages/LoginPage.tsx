@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { Eye, EyeOff, KeyRound, Lock, Sparkles, User } from 'lucide-react';
+import { Eye, EyeOff, KeyRound, Lock, Mail, Sparkles, User } from 'lucide-react';
 import { FullPageCartoonBackdrop, TomBoardWrapper } from '../components/TomJerryScene';
 import { useAuth } from '../context/AuthContext';
 import { api } from '../lib/api';
@@ -13,6 +13,38 @@ export function LoginPage() {
   const [isHoveringForm, setIsHoveringForm] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState('');
+  const [forgotOpen, setForgotOpen] = useState(false);
+  const [forgotAccount, setForgotAccount] = useState<'JERRY' | 'TOM'>('JERRY');
+  const [forgotSending, setForgotSending] = useState(false);
+  const [forgotMessage, setForgotMessage] = useState('');
+  const [forgotError, setForgotError] = useState('');
+
+  const handleOpenForgot = () => {
+    const upper = username.trim().toUpperCase();
+    if (upper === 'TOM' || upper === 'JERRY') {
+      setForgotAccount(upper);
+    }
+    setForgotError('');
+    setForgotMessage('');
+    setForgotOpen((prev) => !prev);
+  };
+
+  const handleSendRecoveryPassword = async () => {
+    setForgotError('');
+    setForgotMessage('');
+    setForgotSending(true);
+    try {
+      const res = await api.forgotPassword(forgotAccount);
+      setUsername(res.username);
+      setForgotMessage(
+        `Temporary password for ${res.username} sent to ${res.toEmail} (valid for ${res.expiresInMinutes} min). Paste it in Password above to sign in.`
+      );
+    } catch (err) {
+      setForgotError(err instanceof Error ? err.message : 'Failed to send recovery email.');
+    } finally {
+      setForgotSending(false);
+    }
+  };
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -129,18 +161,27 @@ export function LoginPage() {
           {/* Password Vault & Submit Card */}
           <div className="rounded-3xl border border-slate-800/90 bg-slate-900/85 p-5 shadow-2xl shadow-black/75 backdrop-blur-xl sm:p-6">
             <div>
-              <div className="mb-1.5 flex items-center justify-between">
+              <div className="mb-1.5 flex items-center justify-between gap-2">
                 <label
                   htmlFor="password"
                   className="block text-xs font-semibold uppercase tracking-wider text-slate-300"
                 >
                   Password
                 </label>
-                {focusField === 'password' && (
-                  <span className="text-[11px] font-semibold text-amber-300">
-                    {showPassword ? 'Tom is peeking!' : 'Blindfold mode ON'}
-                  </span>
-                )}
+                <div className="flex items-center gap-3">
+                  {focusField === 'password' && (
+                    <span className="text-[11px] font-semibold text-amber-300">
+                      {showPassword ? 'Tom is peeking!' : 'Blindfold mode ON'}
+                    </span>
+                  )}
+                  <button
+                    type="button"
+                    onClick={handleOpenForgot}
+                    className="text-xs font-semibold text-amber-300 underline-offset-2 transition hover:text-amber-200 hover:underline"
+                  >
+                    Forgot password?
+                  </button>
+                </div>
               </div>
               <div className="relative">
                 <Lock className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
@@ -185,6 +226,60 @@ export function LoginPage() {
               <KeyRound className="h-4 w-4" />
               {submitting ? 'Verifying Credentials...' : 'Continue to Google Authenticator →'}
             </button>
+
+            {forgotOpen && (
+              <div className="mt-4 rounded-2xl border border-amber-400/30 bg-slate-950/90 p-4 space-y-3">
+                <div className="flex items-center justify-between gap-2">
+                  <div className="flex items-center gap-2 text-xs font-bold text-amber-200">
+                    <Mail className="h-4 w-4 text-amber-400" />
+                    Email Recovery Password
+                  </div>
+                  <span className="font-mono text-[11px] text-slate-400">
+                    → svikas93844@gmail.com
+                  </span>
+                </div>
+
+                <div className="grid grid-cols-2 gap-2">
+                  {(['JERRY', 'TOM'] as const).map((acct) => (
+                    <button
+                      key={acct}
+                      type="button"
+                      onClick={() => setForgotAccount(acct)}
+                      className={`rounded-xl border px-3 py-2 text-xs font-bold transition ${
+                        forgotAccount === acct
+                          ? 'border-amber-400 bg-amber-400/20 text-amber-200'
+                          : 'border-slate-700 bg-slate-900 text-slate-400 hover:text-white'
+                      }`}
+                    >
+                      {acct} ({acct === 'JERRY' ? 'Editor' : 'Viewer'})
+                    </button>
+                  ))}
+                </div>
+
+                {forgotError && (
+                  <div className="rounded-xl border border-rose-500/40 bg-rose-500/10 px-3 py-2 text-xs font-medium text-rose-200">
+                    {forgotError}
+                  </div>
+                )}
+                {forgotMessage && (
+                  <div className="rounded-xl border border-emerald-500/40 bg-emerald-500/10 px-3 py-2 text-xs font-medium text-emerald-200">
+                    {forgotMessage}
+                  </div>
+                )}
+
+                <button
+                  type="button"
+                  disabled={forgotSending}
+                  onClick={() => void handleSendRecoveryPassword()}
+                  className="flex w-full items-center justify-center gap-2 rounded-xl border border-amber-400/40 bg-amber-400/15 px-3 py-2.5 text-xs font-bold text-amber-200 transition hover:bg-amber-400/25 disabled:opacity-60"
+                >
+                  <Mail className="h-3.5 w-3.5" />
+                  {forgotSending
+                    ? `Sending ${forgotAccount} password to Gmail...`
+                    : `Send ${forgotAccount} Password to Email`}
+                </button>
+              </div>
+            )}
           </div>
         </form>
       </main>
