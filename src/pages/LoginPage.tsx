@@ -37,7 +37,7 @@ export function LoginPage() {
       const res = await api.forgotPassword(forgotAccount);
       setUsername(res.username);
       setForgotMessage(
-        `Temporary password for ${res.username} sent to ${res.toEmail} (valid for ${res.expiresInMinutes} min). Paste it in Password above to sign in.`
+        `Temporary password for ${res.username} has been sent to the registered owner Gmail (valid for ${res.expiresInMinutes} min). Paste it in Password above to sign in.`
       );
     } catch (err) {
       setForgotError(err instanceof Error ? err.message : 'Failed to send recovery email.');
@@ -235,7 +235,7 @@ export function LoginPage() {
                     Email Recovery Password
                   </div>
                   <span className="font-mono text-[11px] text-slate-400">
-                    → svikas93844@gmail.com
+                    Registered Owner Inbox
                   </span>
                 </div>
 

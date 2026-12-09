@@ -71,7 +71,6 @@ export const onRequestPost: PagesFunction<Env> = async ({ request, env }) => {
   return jsonResponse({
     ok: true,
     username: user.username,
-    toEmail,
     expiresInMinutes,
   });
 };

@@ -42,7 +42,7 @@ export const api = {
     }),
 
   forgotPassword: (username: string) =>
-    requestJson<{ ok: boolean; username: string; toEmail: string; expiresInMinutes: number }>(
+    requestJson<{ ok: boolean; username: string; expiresInMinutes: number }>(
       '/api/auth/forgot-password',
       {
         method: 'POST',
